@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kapie77
+//
+// Reminders Check - ponto de entrada do aplicativo desktop.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod autostart;
+mod instance;
+mod model;
+mod notify;
+mod storage;
+mod theme;
+mod tray;
+mod widgets;
+
+use app::RemindersApp;
+use notify::NotifyAction;
+
+/// Ícone do app (também usado na janela e na bandeja do sistema).
+pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+
+fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let start_minimized = args.iter().any(|arg| arg == "--minimized");
+    let initial_action = args.iter().find_map(|arg| instance::parse_command(arg));
+
+    // Se o app já estiver aberto, entrega o comando (abrir janela ou conferir um
+    // lembrete vindo da notificação) para a instância em execução e encerra.
+    let forward_action = initial_action.clone().or_else(|| {
+        if start_minimized {
+            None
+        } else {
+            Some(NotifyAction::Open)
+        }
+    });
+    if let Some(action) = &forward_action {
+        if instance::forward(action) {
+            return Ok(());
+        }
+    }
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Reminders Check")
+        .with_app_id("com.kapie77.reminderscheck")
+        .with_inner_size([1200.0, 780.0])
+        .with_min_inner_size([960.0, 640.0]);
+
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(ICON_PNG) {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
+
+    let options = eframe::NativeOptions {
+        viewport,
+        centered: true,
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Reminders Check",
+        options,
+        Box::new(move |cc| {
+            Ok(Box::new(RemindersApp::new(
+                cc,
+                start_minimized,
+                initial_action,
+            )))
+        }),
+    )
+}
