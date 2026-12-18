@@ -1007,7 +1007,7 @@ define_tr! {
 
     // ----- Configurações -----
     settings_title: "Settings", "Configurações", "Configuración";
-    settings_subtitle: "Adjust how Reminders Check starts, runs in the background, and stores your data.", "Ajuste como o Reminders Check inicia, roda em segundo plano e guarda seus dados.", "Ajusta cómo inicia Reminders Check, cómo se ejecuta en segundo plano y cómo guarda tus datos.";
+    settings_subtitle: "Adjust appearance, language, startup, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, inicialização, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, inicio, notificaciones remotas y dónde se guardan tus datos.";
     section_startup: "STARTUP & BACKGROUND", "INICIALIZAÇÃO E SEGUNDO PLANO", "INICIO Y SEGUNDO PLANO";
     autostart_title: "Start with the computer", "Iniciar com o computador", "Iniciar con el equipo";
     autostart_desc: "Opens Reminders Check minimized in the tray when you turn on the computer.", "Abre o Reminders Check minimizado na bandeja ao ligar o computador.", "Abre Reminders Check minimizado en la bandeja al encender el equipo.";
@@ -1015,6 +1015,11 @@ define_tr! {
     close_to_tray_desc: "When you close the window, the app stays active in the tray to alert you about reminders. To exit, use “Quit” in the tray menu.", "Ao fechar a janela, o app segue ativo na bandeja para avisar dos lembretes. Para encerrar, use “Sair” no menu da bandeja.", "Al cerrar la ventana, la app sigue activa en la bandeja para avisarte de los recordatorios. Para salir, usa “Salir” en el menú de la bandeja.";
     close_to_tray_desc_no_tray: "The system tray is not available in this environment, so the app will need to exit when the window is closed.", "A bandeja do sistema não está disponível neste ambiente, então o app precisará ser encerrado ao fechar a janela.", "La bandeja del sistema no está disponible en este entorno, así que la app tendrá que cerrarse al cerrar la ventana.";
     tray_unavailable_tip: "System tray unavailable", "Bandeja do sistema indisponível", "Bandeja del sistema no disponible";
+    section_appearance: "APPEARANCE", "APARÊNCIA", "APARIENCIA";
+    theme_title: "App theme", "Tema do app", "Tema de la app";
+    theme_desc: "Switch between the dark (Epic-inspired) and light themes right away.", "Alterne entre o tema escuro (inspirado na Epic) e o tema claro na hora.", "Cambia entre el tema oscuro (inspirado en Epic) y el tema claro al instante.";
+    theme_dark: "Dark", "Escuro", "Oscuro";
+    theme_light: "Light", "Claro", "Claro";
     section_language: "LANGUAGE", "IDIOMA", "IDIOMA";
     language_title: "Interface language", "Idioma da interface", "Idioma de la interfaz";
     language_desc: "Changes the app, tray menu, notifications and dialogs right away.", "Muda o app, o menu da bandeja, as notificações e os diálogos na hora.", "Cambia la app, el menú de la bandeja, las notificaciones y los diálogos al instante.";
@@ -1029,10 +1034,36 @@ define_tr! {
     telegram_token_hint: "123456:ABC-DEF...", "123456:ABC-DEF...", "123456:ABC-DEF...";
     telegram_chat_label: "Chat ID", "ID do chat", "ID del chat";
     telegram_chat_hint: "e.g. 123456789", "ex.: 123456789", "p. ej. 123456789";
+    tutorial_show: "📖 How to set up", "📖 Como configurar", "📖 Cómo configurar";
+    tutorial_hide: "Hide instructions", "Ocultar instruções", "Ocultar instrucciones";
+    telegram_help_create_title: "Create the bot", "Criar o bot", "Crear el bot";
+    telegram_help_step_1: "In the Telegram chat, search for “BotFather” and click the verified one — it is an official Telegram bot used to create bots.", "No chat do Telegram, pesquise por “BotFather” e clique no verificado — ele é um bot oficial do Telegram que serve para usuários criarem bots.", "En el chat de Telegram, busca “BotFather” y haz clic en el verificado: es un bot oficial de Telegram para crear bots.";
+    telegram_help_step_2: "Click “Start Bot”, then send /newbot and type a name for your bot.", "Clique em “Start Bot”, depois digite /newbot e digite um nome para o seu bot.", "Haz clic en “Start Bot”, luego envía /newbot y escribe un nombre para tu bot.";
+    telegram_help_step_3: "Choose your bot's username. It must end in “bot” — for example tetris_bot, archivedbot or WipedBot. With Telegram Premium you can also use “agent”, “ai”, “app” or “game”.", "Escolha o username do seu bot. Ele deve terminar em “bot” — por exemplo tetris_bot, archivedbot ou WipedBot. Com Telegram Premium você também pode usar “agent”, “ai”, “app” ou “game”.", "Elige el nombre de usuario de tu bot. Debe terminar en “bot”, por ejemplo tetris_bot, archivedbot o WipedBot. Con Telegram Premium también puedes usar “agent”, “ai”, “app” o “game”.";
+    telegram_help_step_4: "Copy the token that was generated.", "Agora copie o token que foi gerado.", "Ahora copia el token que se generó.";
+    telegram_help_chat_title: "Get the Chat ID", "Pegar o Chat ID", "Obtener el Chat ID";
+    telegram_help_chat_step_1: "Message the bot privately, or add it to a group and send /start@your_bot_name (using your bot's username).", "Converse com o bot no privado, ou adicione-o a um grupo e digite /start@nome_do_seu_bot.", "Habla con el bot en privado, o añádelo a un grupo y envía /start@nombre_de_tu_bot.";
+    telegram_help_chat_step_2: "Open this address in your browser (replacing YOUR_TOKEN_HERE with your bot token):", "Abra o navegador e digite (trocando SEU_TOKEN_AQUI pelo token do seu bot):", "Abre el navegador e ingresa (cambiando TU_TOKEN_AQUI por el token de tu bot):";
+    telegram_get_updates_url: "https://api.telegram.org/botYOUR_TOKEN_HERE/getUpdates", "https://api.telegram.org/botSEU_TOKEN_AQUI/getUpdates", "https://api.telegram.org/botTU_TOKEN_AQUI/getUpdates";
+    telegram_help_chat_step_3: "Look for \"chat\":{\"id\": — that number is the Chat ID.", "Procure por \"chat\":{\"id\": — esse número é o Chat ID.", "Busca \"chat\":{\"id\": — ese número es el Chat ID.";
+    telegram_chat_formats_title: "Chat ID formats", "Formatos dos Chat IDs", "Formatos de los Chat IDs";
+    chat_id_type: "Chat type", "Tipo de chat", "Tipo de chat";
+    chat_id_format: "ID format", "Formato do ID", "Formato del ID";
+    chat_id_example: "Example", "Exemplo", "Ejemplo";
+    chat_id_private: "Private chat", "Chat privado", "Chat privado";
+    chat_id_private_format: "Positive number", "Número positivo", "Número positivo";
+    chat_id_group: "Common group", "Grupo comum", "Grupo común";
+    chat_id_group_format: "Negative number", "Número negativo", "Número negativo";
+    chat_id_supergroup: "Supergroup / Channel", "Supergrupo / Canal", "Supergrupo / Canal";
+    chat_id_supergroup_format: "Starts with -100", "Começa com -100", "Empieza con -100";
     discord_title: "Discord", "Discord", "Discord";
     discord_desc: "Send messages to a channel through a webhook.", "Envie mensagens para um canal através de um webhook.", "Envía mensajes a un canal mediante un webhook.";
     discord_webhook_label: "Webhook URL", "URL do webhook", "URL del webhook";
     discord_webhook_hint: "https://discord.com/api/webhooks/...", "https://discord.com/api/webhooks/...", "https://discord.com/api/webhooks/...";
+    discord_help_title: "How to create the webhook", "Como criar o webhook", "Cómo crear el webhook";
+    discord_help_step_1: "Open Server Settings → Integrations → Create Webhook (in some versions, “New Webhook”).", "Abra Server Settings → Integrations → Create Webhook (em algumas versões, “New Webhook”).", "Abre Server Settings → Integrations → Create Webhook (en algunas versiones, “New Webhook”).";
+    discord_help_step_2: "Click “Copy Webhook URL”.", "Clique em “Copy Webhook URL”.", "Haz clic en “Copy Webhook URL”.";
+    discord_help_step_3: "Paste the URL in the field above and click Send test.", "Cole a URL no campo acima e clique em Enviar teste.", "Pega la URL en el campo de arriba y haz clic en Enviar prueba.";
     enabled_label: "Enabled", "Ativado", "Activado";
     send_test: "Send test", "Enviar teste", "Enviar prueba";
     sending: "Sending...", "Enviando...", "Enviando...";

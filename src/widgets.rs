@@ -35,45 +35,45 @@ struct ButtonPalette {
 fn button_palette(kind: ButtonKind) -> ButtonPalette {
     match kind {
         ButtonKind::Primary => ButtonPalette {
-            bg: theme::ACCENT,
-            hover: theme::ACCENT_HOVER,
-            pressed: theme::ACCENT_PRESSED,
+            bg: theme::p().accent,
+            hover: theme::p().accent_hover,
+            pressed: theme::p().accent_pressed,
             fg: theme::WHITE,
             stroke: None,
         },
         ButtonKind::Secondary => ButtonPalette {
-            bg: theme::SURFACE_2,
-            hover: theme::SURFACE_3,
-            pressed: Color32::from_rgb(0x32, 0x3C, 0x58),
-            fg: theme::TEXT,
-            stroke: Some(theme::BORDER),
+            bg: theme::p().surface_2,
+            hover: theme::p().surface_3,
+            pressed: theme::p().secondary_pressed,
+            fg: theme::p().text,
+            stroke: Some(theme::p().border),
         },
         ButtonKind::Ghost => ButtonPalette {
             bg: Color32::TRANSPARENT,
-            hover: theme::SURFACE_2,
-            pressed: theme::SURFACE_3,
-            fg: theme::TEXT_SOFT,
+            hover: theme::p().surface_2,
+            pressed: theme::p().surface_3,
+            fg: theme::p().text_soft,
             stroke: None,
         },
         ButtonKind::Success => ButtonPalette {
-            bg: theme::SUCCESS,
-            hover: theme::SUCCESS_BRIGHT,
-            pressed: Color32::from_rgb(0x2B, 0xBF, 0x87),
-            fg: Color32::from_rgb(0x04, 0x2A, 0x1F),
+            bg: theme::p().success,
+            hover: theme::p().success_bright,
+            pressed: theme::p().success_pressed,
+            fg: theme::p().success_fg,
             stroke: None,
         },
         ButtonKind::Danger => ButtonPalette {
-            bg: theme::DANGER_SOLID,
-            hover: theme::DANGER_BRIGHT,
-            pressed: Color32::from_rgb(0xDC, 0x26, 0x26),
+            bg: theme::p().danger_solid,
+            hover: theme::p().danger_bright,
+            pressed: theme::p().danger_pressed,
             fg: theme::WHITE,
             stroke: None,
         },
         ButtonKind::DangerGhost => ButtonPalette {
             bg: Color32::TRANSPARENT,
-            hover: theme::alpha(theme::DANGER, 34),
-            pressed: theme::alpha(theme::DANGER, 54),
-            fg: theme::DANGER,
+            hover: theme::alpha(theme::p().danger, 34),
+            pressed: theme::alpha(theme::p().danger, 54),
+            fg: theme::p().danger,
             stroke: None,
         },
     }
@@ -131,8 +131,12 @@ fn button_core(
     if pressed {
         bg = palette.pressed;
     }
-    let fg = if enabled { palette.fg } else { theme::FAINT };
-    let radius = CornerRadius::same((height * 0.3).clamp(6.0, 13.0) as u8);
+    let fg = if enabled {
+        palette.fg
+    } else {
+        theme::p().faint
+    };
+    let radius = theme::rounded((height * 0.3).clamp(6.0, 13.0) as u8);
 
     let painter = ui.painter().clone();
     if bg.a() > 0 {
@@ -207,36 +211,36 @@ pub fn nav_item(
             .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
 
     let painter = ui.painter().clone();
-    let radius = CornerRadius::same(10);
+    let radius = theme::rounded(10);
     if selected {
-        painter.rect_filled(rect, radius, theme::alpha(theme::ACCENT, 46));
+        painter.rect_filled(rect, radius, theme::p().selected_bg);
         painter.rect_stroke(
             rect,
             radius,
-            Stroke::new(1.0, theme::alpha(theme::ACCENT, 90)),
+            Stroke::new(1.0, theme::p().selected_border),
             StrokeKind::Inside,
         );
     } else if hover_t > 0.0 {
         painter.rect_filled(
             rect,
             radius,
-            theme::alpha(theme::SURFACE_2, (255.0 * hover_t) as u8),
+            theme::alpha(theme::p().surface_2, (255.0 * hover_t) as u8),
         );
     }
 
     let fg = if selected {
-        theme::WHITE
+        theme::p().selected_fg
     } else if danger {
-        theme::DANGER
+        theme::p().danger
     } else {
-        theme::TEXT_SOFT
+        theme::p().text_soft
     };
     let icon_fg = if selected {
-        theme::ACCENT_HOVER
+        theme::p().selected_icon
     } else if danger {
-        theme::DANGER
+        theme::p().danger
     } else {
-        theme::MUTED
+        theme::p().muted
     };
 
     let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(15.0), icon_fg);
@@ -260,18 +264,18 @@ pub fn nav_item(
 
     if let Some(n) = count {
         let badge_fg = if selected {
-            theme::WHITE
+            theme::p().selected_badge_fg
         } else if danger {
-            theme::DANGER
+            theme::p().danger
         } else {
-            theme::MUTED
+            theme::p().muted
         };
         let badge_bg = if selected {
-            theme::alpha(theme::WHITE, 28)
+            theme::p().selected_badge_bg
         } else if danger {
-            theme::alpha(theme::DANGER, 36)
+            theme::alpha(theme::p().danger, 36)
         } else {
-            theme::SURFACE_2
+            theme::p().surface_2
         };
         let count_text = n.to_string();
         let measured = painter.layout_no_wrap(count_text.clone(), theme::semibold(11.5), badge_fg);
@@ -284,7 +288,7 @@ pub fn nav_item(
             ),
             vec2(badge_w, badge_h),
         );
-        painter.rect_filled(badge, CornerRadius::same(10), badge_bg);
+        painter.rect_filled(badge, theme::rounded(10), badge_bg);
         let g = painter.layout_no_wrap(count_text, theme::semibold(11.5), badge_fg);
         painter.galley(
             pos2(
@@ -311,28 +315,28 @@ pub fn side_button(ui: &mut Ui, glyph: &str, label: &str, danger: bool) -> Respo
         ui.ctx()
             .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
     let painter = ui.painter().clone();
-    let radius = CornerRadius::same(9);
+    let radius = theme::rounded(9);
     if hover_t > 0.0 {
         let hover = if danger {
-            theme::alpha(theme::DANGER, 30)
+            theme::alpha(theme::p().danger, 30)
         } else {
-            theme::SURFACE_2
+            theme::p().surface_2
         };
         painter.rect_filled(rect, radius, theme::alpha(hover, (255.0 * hover_t) as u8));
     }
     let fg = if danger {
-        theme::DANGER
+        theme::p().danger
     } else if response.hovered() {
-        theme::TEXT
+        theme::p().text
     } else {
-        theme::TEXT_SOFT
+        theme::p().text_soft
     };
     let icon_fg = if danger {
-        theme::DANGER
+        theme::p().danger
     } else if response.hovered() {
-        theme::ACCENT_HOVER
+        theme::p().accent_hover
     } else {
-        theme::MUTED
+        theme::p().muted
     };
     let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(14.0), icon_fg);
     painter.galley(
@@ -375,7 +379,7 @@ pub fn chip(
     bg: Color32,
     stroke: Option<Color32>,
 ) -> Response {
-    chip_core(ui, text, fg, bg, stroke, false, theme::SURFACE_3)
+    chip_core(ui, text, fg, bg, stroke, false, theme::p().surface_3)
 }
 
 pub fn chip_link(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, hover_bg: Color32) -> Response {
@@ -438,7 +442,7 @@ pub fn progress_bar(ui: &mut Ui, fraction: f32, color: Color32, height: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let radius = CornerRadius::same(((height * 0.5) as u8).max(2));
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, theme::alpha(theme::WHITE, 14));
+    painter.rect_filled(rect, radius, theme::p().progress_track);
     let f = fraction.clamp(0.0, 1.0);
     if f > 0.0 {
         let fill_w = (rect.width() * f).max(height).min(rect.width());
@@ -461,7 +465,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let t = ui
         .ctx()
         .animate_bool_with_time(response.id.with("t"), *on, 0.14);
-    let track = theme::blend(Color32::from_rgb(0x2A, 0x32, 0x49), theme::ACCENT, t);
+    let track = theme::blend(theme::p().toggle_track, theme::p().accent, t);
     let painter = ui.painter().clone();
     painter.rect_filled(rect, CornerRadius::same(13), track);
     let pad = 3.0;
@@ -476,18 +480,18 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
 
 pub fn input_frame() -> Frame {
     Frame::new()
-        .fill(theme::INPUT)
-        .corner_radius(CornerRadius::same(10))
+        .fill(theme::p().input)
+        .corner_radius(theme::rounded(10))
         .inner_margin(Margin::symmetric(12, 10))
-        .stroke(Stroke::new(1.0, theme::BORDER))
+        .stroke(Stroke::new(1.0, theme::p().border))
 }
 
 pub fn text_input(ui: &mut Ui, value: &mut String, hint: &str) -> Response {
     ui.add(
         egui::TextEdit::singleline(value)
-            .hint_text(RichText::new(hint).color(theme::FAINT))
+            .hint_text(RichText::new(hint).color(theme::p().faint))
             .font(theme::regular(14.0))
-            .text_color(theme::TEXT)
+            .text_color(theme::p().text)
             .desired_width(f32::INFINITY)
             .frame(input_frame()),
     )
@@ -497,9 +501,9 @@ pub fn text_input(ui: &mut Ui, value: &mut String, hint: &str) -> Response {
 pub fn secret_input(ui: &mut Ui, value: &mut String, hint: &str) -> Response {
     ui.add(
         egui::TextEdit::singleline(value)
-            .hint_text(RichText::new(hint).color(theme::FAINT))
+            .hint_text(RichText::new(hint).color(theme::p().faint))
             .font(theme::regular(13.5))
-            .text_color(theme::TEXT)
+            .text_color(theme::p().text)
             .password(true)
             .desired_width(f32::INFINITY)
             .frame(input_frame()),
@@ -509,9 +513,9 @@ pub fn secret_input(ui: &mut Ui, value: &mut String, hint: &str) -> Response {
 pub fn text_area(ui: &mut Ui, value: &mut String, hint: &str, rows: usize) -> Response {
     ui.add(
         egui::TextEdit::multiline(value)
-            .hint_text(RichText::new(hint).color(theme::FAINT))
+            .hint_text(RichText::new(hint).color(theme::p().faint))
             .font(theme::regular(14.0))
-            .text_color(theme::TEXT)
+            .text_color(theme::p().text)
             .desired_rows(rows)
             .desired_width(f32::INFINITY)
             .frame(input_frame()),
@@ -526,10 +530,10 @@ pub fn number_input(
     range: std::ops::RangeInclusive<u32>,
 ) -> Response {
     Frame::new()
-        .fill(theme::INPUT)
-        .corner_radius(CornerRadius::same(10))
+        .fill(theme::p().input)
+        .corner_radius(theme::rounded(10))
         .inner_margin(Margin::symmetric(8, 7))
-        .stroke(Stroke::new(1.0, theme::BORDER))
+        .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
             ui.add_sized(
                 [width, 22.0],
@@ -554,7 +558,7 @@ pub fn segmented<T: Copy + PartialEq>(
         let g = ui.painter().layout_no_wrap(
             (*label).to_string(),
             font_unselected.clone(),
-            theme::MUTED,
+            theme::p().muted,
         );
         widths.push(g.size().x + 24.0);
     }
@@ -562,12 +566,12 @@ pub fn segmented<T: Copy + PartialEq>(
     let total_width = ui.available_width().max(base_width);
     let (rect, base_response) = ui.allocate_exact_size(vec2(total_width, height), Sense::hover());
     let painter = ui.painter().clone();
-    let outer_radius = CornerRadius::same(11);
-    painter.rect_filled(rect, outer_radius, theme::INPUT);
+    let outer_radius = theme::rounded(11);
+    painter.rect_filled(rect, outer_radius, theme::p().input);
     painter.rect_stroke(
         rect,
         outer_radius,
-        Stroke::new(1.0, theme::BORDER),
+        Stroke::new(1.0, theme::p().border),
         StrokeKind::Inside,
     );
 
@@ -581,18 +585,18 @@ pub fn segmented<T: Copy + PartialEq>(
         let option_rect = Rect::from_min_size(pos2(x, rect.top() + 4.0), vec2(w, height - 8.0));
         let response = ui.interact(option_rect, base_response.id.with(index), Sense::click());
         let is_selected = *selected == *value;
-        let radius = CornerRadius::same(8);
+        let radius = theme::rounded(8);
         if is_selected {
-            painter.rect_filled(option_rect, radius, theme::ACCENT);
+            painter.rect_filled(option_rect, radius, theme::p().accent);
         } else if response.hovered() {
-            painter.rect_filled(option_rect, radius, theme::SURFACE_2);
+            painter.rect_filled(option_rect, radius, theme::p().surface_2);
         }
         let fg = if is_selected {
             theme::WHITE
         } else if response.hovered() {
-            theme::TEXT
+            theme::p().text
         } else {
-            theme::MUTED
+            theme::p().muted
         };
         let font = if is_selected {
             font_selected.clone()
@@ -631,6 +635,6 @@ pub fn section_label(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .font(theme::semibold(11.5))
-            .color(theme::FAINT),
+            .color(theme::p().faint),
     );
 }

@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, Utc};
 use eframe::Frame;
 use egui::{
-    pos2, vec2, Align, Align2, Color32, Context, CornerRadius, Id, Key, Label, Layout, Margin,
-    Order, RichText, ScrollArea, Sense, Shadow, Stroke, TextureHandle, Ui, Vec2, ViewportCommand,
+    pos2, vec2, Align, Align2, Color32, Context, Id, Key, Label, Layout, Margin, Order, RichText,
+    ScrollArea, Sense, Shadow, Stroke, TextureHandle, Ui, Vec2, ViewportCommand,
 };
 use egui_file_dialog::{FileDialog, FileDialogLabels};
 use uuid::Uuid;
@@ -24,7 +24,7 @@ use crate::model::{Filter, IntervalUnit, Reminder, Store};
 use crate::notify::{ActionCallback, Notifier, NotifyAction};
 use crate::remote::{self, Channel};
 use crate::storage;
-use crate::theme;
+use crate::theme::{self, ThemeMode};
 use crate::tray::{self, TrayCommand, TrayHandle};
 use crate::widgets::{self, ButtonKind};
 use crate::ICON_PNG;
@@ -130,10 +130,10 @@ enum ToastKind {
 impl ToastKind {
     fn color(self) -> Color32 {
         match self {
-            ToastKind::Success => theme::SUCCESS,
-            ToastKind::Info => theme::ACCENT_HOVER,
-            ToastKind::Warning => theme::WARNING,
-            ToastKind::Error => theme::DANGER,
+            ToastKind::Success => theme::p().success,
+            ToastKind::Info => theme::p().accent_hover,
+            ToastKind::Warning => theme::p().warning,
+            ToastKind::Error => theme::p().danger,
         }
     }
 
@@ -223,6 +223,7 @@ pub struct RemindersApp {
     remote_rx: Receiver<RemoteEvent>,
     remote_testing: [bool; 2],
     remote_status: [Option<Result<(), String>>; 2],
+    remote_help: [bool; 2],
     allow_close: bool,
     start_hidden: bool,
     icon_texture: Option<TextureHandle>,
@@ -235,10 +236,10 @@ impl RemindersApp {
         initial_action: Option<NotifyAction>,
     ) -> Self {
         let ctx = &cc.egui_ctx;
-        theme::setup(ctx);
 
         let data_path = storage::data_file();
         let storage::LoadOutcome { store, warning } = storage::load(&data_path);
+        theme::setup(ctx, store.settings.theme);
 
         // Garante o diretório de dados e grava o ícone usado pelas notificações do Windows.
         let ico_path = storage::asset_file("icon.ico");
@@ -301,6 +302,7 @@ impl RemindersApp {
             remote_rx,
             remote_testing: [false; 2],
             remote_status: [None, None],
+            remote_help: [false; 2],
             allow_close: false,
             start_hidden: start_minimized,
             icon_texture,
@@ -854,6 +856,16 @@ impl RemindersApp {
         self.persist();
         self.rebuild_tray(ctx);
     }
+
+    fn apply_theme(&mut self, ctx: &Context, mode: ThemeMode) {
+        if self.store.settings.theme == mode {
+            return;
+        }
+        self.store.settings.theme = mode;
+        self.persist();
+        theme::apply(ctx, mode);
+        ctx.request_repaint();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -937,13 +949,13 @@ impl eframe::App for RemindersApp {
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::SIDEBAR)
+                    .fill(theme::p().sidebar)
                     .inner_margin(Margin::symmetric(18, 20)),
             )
             .show(ui, |ui| self.sidebar(ui));
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::BG).inner_margin(Margin {
+            .frame(egui::Frame::new().fill(theme::p().bg).inner_margin(Margin {
                 left: 32,
                 right: 32,
                 top: 26,
@@ -980,12 +992,12 @@ impl RemindersApp {
                 ui.label(
                     RichText::new("Reminders Check")
                         .font(theme::semibold(16.5))
-                        .color(theme::TEXT),
+                        .color(theme::p().text),
                 );
                 ui.label(
                     RichText::new(tr.app_tagline)
                         .font(theme::regular(12.0))
-                        .color(theme::MUTED),
+                        .color(theme::p().muted),
                 );
             });
         });
@@ -1032,10 +1044,10 @@ impl RemindersApp {
                 .hint_text(
                     RichText::new(format!("🔍  {}", tr.search_hint))
                         .font(theme::regular(13.5))
-                        .color(theme::FAINT),
+                        .color(theme::p().faint),
                 )
                 .font(theme::regular(13.5))
-                .text_color(theme::TEXT)
+                .text_color(theme::p().text)
                 .desired_width(f32::INFINITY)
                 .frame(widgets::input_frame()),
         );
@@ -1049,7 +1061,7 @@ impl RemindersApp {
                     tr.license_short
                 ))
                 .font(theme::regular(11.5))
-                .color(theme::FAINT),
+                .color(theme::p().faint),
             );
             ui.add_space(6.0);
             if widgets::side_button(ui, "⚙", tr.settings, false).clicked() {
@@ -1084,7 +1096,7 @@ impl RemindersApp {
                 ui.label(
                     RichText::new(self.filter.title(tr))
                         .font(theme::bold(25.0))
-                        .color(theme::TEXT),
+                        .color(theme::p().text),
                 );
                 let subtitle = match self.filter {
                     Filter::All => {
@@ -1111,16 +1123,16 @@ impl RemindersApp {
                 ui.label(
                     RichText::new(subtitle)
                         .font(theme::regular(13.5))
-                        .color(theme::MUTED),
+                        .color(theme::p().muted),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 widgets::chip(
                     ui,
                     &format!("📅  {}", tr.today_label()),
-                    theme::MUTED,
-                    theme::SURFACE,
-                    Some(theme::BORDER),
+                    theme::p().muted,
+                    theme::p().surface,
+                    Some(theme::p().border),
                 );
             });
         });
@@ -1131,21 +1143,21 @@ impl RemindersApp {
         if due_count > 0 && self.filter != Filter::Due {
             let frame = egui::Frame::new()
                 .fill(theme::danger_soft())
-                .corner_radius(CornerRadius::same(14))
+                .corner_radius(theme::rounded(14))
                 .inner_margin(Margin::symmetric(16, 12))
-                .stroke(Stroke::new(1.0, theme::alpha(theme::DANGER, 90)));
+                .stroke(Stroke::new(1.0, theme::alpha(theme::p().danger, 90)));
             frame.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("⏰")
                             .font(theme::semibold(17.0))
-                            .color(theme::DANGER_BRIGHT),
+                            .color(theme::p().danger_bright),
                     );
                     let text = tr.needs_attention(due_count);
                     ui.label(
                         RichText::new(text)
                             .font(theme::semibold(14.0))
-                            .color(theme::DANGER_BRIGHT),
+                            .color(theme::p().danger_bright),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if widgets::button_sized(
@@ -1222,14 +1234,14 @@ impl RemindersApp {
                 ui.label(
                     RichText::new(tr.hero_title)
                         .font(theme::bold(22.0))
-                        .color(theme::TEXT),
+                        .color(theme::p().text),
                 );
                 ui.add_space(8.0);
                 ui.add(
                     Label::new(
                         RichText::new(tr.hero_body)
                             .font(theme::regular(14.0))
-                            .color(theme::MUTED),
+                            .color(theme::p().muted),
                     )
                     .wrap(),
                 );
@@ -1249,19 +1261,19 @@ impl RemindersApp {
                 ui.label(
                     RichText::new("🔍")
                         .font(theme::bold(38.0))
-                        .color(theme::FAINT),
+                        .color(theme::p().faint),
                 );
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new(tr.search_empty_title)
                         .font(theme::bold(20.0))
-                        .color(theme::TEXT),
+                        .color(theme::p().text),
                 );
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(tr.search_empty_body(self.search.trim()))
                         .font(theme::regular(13.5))
-                        .color(theme::MUTED),
+                        .color(theme::p().muted),
                 );
                 ui.add_space(14.0);
                 if widgets::button_sized(ui, tr.clear_search, ButtonKind::Secondary, 38.0, 13.5)
@@ -1279,20 +1291,20 @@ impl RemindersApp {
                 ui.label(
                     RichText::new(glyph)
                         .font(theme::bold(38.0))
-                        .color(theme::FAINT),
+                        .color(theme::p().faint),
                 );
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new(title)
                         .font(theme::bold(20.0))
-                        .color(theme::TEXT),
+                        .color(theme::p().text),
                 );
                 ui.add_space(6.0);
                 ui.add(
                     Label::new(
                         RichText::new(description)
                             .font(theme::regular(13.5))
-                            .color(theme::MUTED),
+                            .color(theme::p().muted),
                     )
                     .wrap(),
                 );
@@ -1322,32 +1334,32 @@ fn reminder_card_ui(
     let total = reminder.notifications_per_cycle();
 
     let fill = if due {
-        theme::blend(theme::SURFACE, theme::DANGER, 0.06)
+        theme::blend(theme::p().surface, theme::p().danger, 0.06)
     } else {
-        theme::SURFACE
+        theme::p().surface
     };
     let stroke = if due {
-        Stroke::new(1.0, theme::alpha(theme::DANGER, 95))
+        Stroke::new(1.0, theme::alpha(theme::p().danger, 95))
     } else {
-        Stroke::new(1.0, theme::BORDER)
+        Stroke::new(1.0, theme::p().border)
     };
 
     let mut action: Option<CardAction> = None;
 
     egui::Frame::new()
         .fill(fill)
-        .corner_radius(CornerRadius::same(16))
+        .corner_radius(theme::rounded(16))
         .inner_margin(Margin::same(18))
         .stroke(stroke)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 // Selo com ícone do estado
                 let (badge_glyph, badge_fg, badge_bg) = if due {
-                    ("⏰", theme::DANGER_BRIGHT, theme::danger_soft())
+                    ("⏰", theme::p().danger_bright, theme::danger_soft())
                 } else if paused {
-                    ("⏸", theme::MUTED, theme::SURFACE_2)
+                    ("⏸", theme::p().muted, theme::p().surface_2)
                 } else {
-                    ("🔔", theme::ACCENT_HOVER, theme::accent_soft())
+                    ("🔔", theme::p().accent_hover, theme::accent_soft())
                 };
                 reminder_badge(ui, badge_glyph, badge_fg, badge_bg);
                 ui.add_space(6.0);
@@ -1359,11 +1371,14 @@ fn reminder_card_ui(
                         ui.set_width(row_width);
                         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                             let (pill_bg, pill_fg) = if due {
-                                (theme::alpha(theme::DANGER, 46), theme::DANGER_BRIGHT)
+                                (
+                                    theme::alpha(theme::p().danger, 46),
+                                    theme::p().danger_bright,
+                                )
                             } else if paused {
-                                (theme::SURFACE_2, theme::MUTED)
+                                (theme::p().surface_2, theme::p().muted)
                             } else {
-                                (theme::accent_soft(), theme::ACCENT_HOVER)
+                                (theme::accent_soft(), theme::p().accent_hover)
                             };
                             widgets::pill(ui, &reminder.status_label(now, tr), pill_bg, pill_fg);
                             ui.add_space(4.0);
@@ -1377,9 +1392,9 @@ fn reminder_card_ui(
                                             RichText::new(&reminder.title)
                                                 .font(theme::semibold(16.5))
                                                 .color(if paused {
-                                                    theme::TEXT_SOFT
+                                                    theme::p().text_soft
                                                 } else {
-                                                    theme::TEXT
+                                                    theme::p().text
                                                 }),
                                         )
                                         .wrap(),
@@ -1395,7 +1410,7 @@ fn reminder_card_ui(
                             Label::new(
                                 RichText::new(&reminder.notes)
                                     .font(theme::regular(13.5))
-                                    .color(theme::MUTED),
+                                    .color(theme::p().muted),
                             )
                             .wrap(),
                         );
@@ -1408,7 +1423,7 @@ fn reminder_card_ui(
                         widgets::chip(
                             ui,
                             &format!("🔁  {}", reminder.interval_phrase(tr)),
-                            theme::ACCENT_HOVER,
+                            theme::p().accent_hover,
                             theme::accent_soft(),
                             None,
                         );
@@ -1416,7 +1431,7 @@ fn reminder_card_ui(
                             widgets::chip(
                                 ui,
                                 &format!("⏱  {repeat}"),
-                                theme::CYAN,
+                                theme::p().cyan,
                                 theme::cyan_soft(),
                                 None,
                             );
@@ -1426,9 +1441,9 @@ fn reminder_card_ui(
                             if widgets::chip_link(
                                 ui,
                                 &format!("🔗  {shown}"),
-                                theme::CYAN,
+                                theme::p().cyan,
                                 theme::cyan_soft(),
-                                theme::alpha(theme::CYAN, 54),
+                                theme::alpha(theme::p().cyan, 54),
                             )
                             .on_hover_text(tr.open_link_hint)
                             .clicked()
@@ -1441,11 +1456,11 @@ fn reminder_card_ui(
                     // Barra de progresso do ciclo
                     ui.add_space(12.0);
                     let bar_color = if due {
-                        theme::DANGER
+                        theme::p().danger
                     } else if paused {
-                        theme::FAINT
+                        theme::p().faint
                     } else {
-                        theme::ACCENT
+                        theme::p().accent
                     };
                     widgets::progress_bar(ui, reminder.progress(now), bar_color, 8.0);
 
@@ -1455,22 +1470,22 @@ fn reminder_card_ui(
                         tr.next_reminder_label(&tr.format_local_full(reminder.next_due()));
                     let countdown = reminder.countdown_label(now, tr);
                     let countdown_color = if due {
-                        theme::DANGER_BRIGHT
+                        theme::p().danger_bright
                     } else if paused {
-                        theme::FAINT
+                        theme::p().faint
                     } else {
-                        theme::CYAN
+                        theme::p().cyan
                     };
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(due_text)
                                 .font(theme::medium(12.5))
-                                .color(theme::MUTED),
+                                .color(theme::p().muted),
                         );
                         ui.label(
                             RichText::new("•")
                                 .font(theme::regular(12.5))
-                                .color(theme::FAINT),
+                                .color(theme::p().faint),
                         );
                         ui.label(
                             RichText::new(countdown)
@@ -1535,7 +1550,7 @@ fn reminder_card_ui(
                                             total,
                                         ))
                                         .font(theme::medium(12.0))
-                                        .color(theme::WARNING),
+                                        .color(theme::p().warning),
                                     );
                                 });
                             }
@@ -1551,7 +1566,7 @@ fn reminder_card_ui(
 fn reminder_badge(ui: &mut Ui, glyph: &str, fg: Color32, bg: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, CornerRadius::same(13), bg);
+    painter.rect_filled(rect, theme::rounded(13), bg);
     let galley = painter.layout_no_wrap(glyph.to_string(), theme::semibold(20.0), fg);
     painter.galley(rect.center() - galley.size() / 2.0, galley, fg);
 }
@@ -1562,15 +1577,15 @@ fn reminder_badge(ui: &mut Ui, glyph: &str, fg: Color32, bg: Color32) {
 
 fn modal_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(theme::SURFACE)
-        .corner_radius(CornerRadius::same(18))
+        .fill(theme::p().surface)
+        .corner_radius(theme::rounded(18))
         .inner_margin(Margin::same(24))
-        .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+        .stroke(Stroke::new(1.0, theme::p().border_strong))
         .shadow(Shadow {
             offset: [0, 14],
             blur: 44,
             spread: 2,
-            color: Color32::from_black_alpha(150),
+            color: theme::p().shadow,
         })
 }
 
@@ -1578,7 +1593,7 @@ fn modal_label(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .font(theme::semibold(12.5))
-            .color(theme::TEXT_SOFT),
+            .color(theme::p().text_soft),
     );
 }
 
@@ -1586,13 +1601,13 @@ fn modal_title(ui: &mut Ui, title: &str, subtitle: &str) {
     ui.label(
         RichText::new(title)
             .font(theme::bold(20.0))
-            .color(theme::TEXT),
+            .color(theme::p().text),
     );
     ui.add_space(2.0);
     ui.label(
         RichText::new(subtitle)
             .font(theme::regular(13.0))
-            .color(theme::MUTED),
+            .color(theme::p().muted),
     );
     ui.add_space(16.0);
 }
@@ -1612,7 +1627,7 @@ impl RemindersApp {
 
             let response = egui::Modal::new(Id::unique("editor-modal"))
                 .frame(modal_frame())
-                .backdrop_color(Color32::from_black_alpha(170))
+                .backdrop_color(theme::p().backdrop)
                 .show(ctx, |ui| {
                     ui.set_width(540.0);
                     if is_new {
@@ -1657,7 +1672,7 @@ impl RemindersApp {
                                 ui.label(
                                     RichText::new(capitalize_first(tr.every_prefix))
                                         .font(theme::regular(13.5))
-                                        .color(theme::TEXT_SOFT),
+                                        .color(theme::p().text_soft),
                                 );
                                 widgets::number_input(
                                     ui,
@@ -1683,15 +1698,15 @@ impl RemindersApp {
                             let next = editor.interval_unit.add_to(now, value);
                             egui::Frame::new()
                                 .fill(theme::accent_soft())
-                                .corner_radius(CornerRadius::same(12))
+                                .corner_radius(theme::rounded(12))
                                 .inner_margin(Margin::symmetric(14, 11))
-                                .stroke(Stroke::new(1.0, theme::alpha(theme::ACCENT, 70)))
+                                .stroke(Stroke::new(1.0, theme::alpha(theme::p().accent, 70)))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         ui.label(
                                             RichText::new("🔔")
                                                 .font(theme::semibold(18.0))
-                                                .color(theme::ACCENT_HOVER),
+                                                .color(theme::p().accent_hover),
                                         );
                                         ui.vertical(|ui| {
                                             ui.label(
@@ -1699,7 +1714,7 @@ impl RemindersApp {
                                                     &tr.format_local_full(next),
                                                 ))
                                                 .font(theme::semibold(13.5))
-                                                .color(theme::TEXT),
+                                                .color(theme::p().text),
                                             );
                                             ui.label(
                                                 RichText::new(tr.next_preview_sub(
@@ -1708,7 +1723,7 @@ impl RemindersApp {
                                                     editor.interval_unit,
                                                 ))
                                                 .font(theme::regular(12.5))
-                                                .color(theme::TEXT_SOFT),
+                                                .color(theme::p().text_soft),
                                             );
                                         });
                                     });
@@ -1728,12 +1743,12 @@ impl RemindersApp {
                                         ui.label(
                                             RichText::new(tr.repeat_toggle_title)
                                                 .font(theme::semibold(13.5))
-                                                .color(theme::TEXT),
+                                                .color(theme::p().text),
                                         );
                                         ui.label(
                                             RichText::new(tr.repeat_toggle_desc)
                                                 .font(theme::regular(12.0))
-                                                .color(theme::MUTED),
+                                                .color(theme::p().muted),
                                         );
                                     });
                                 });
@@ -1742,16 +1757,16 @@ impl RemindersApp {
                             if editor.repeat_enabled {
                                 ui.add_space(10.0);
                                 egui::Frame::new()
-                                    .fill(theme::SURFACE_2)
-                                    .corner_radius(CornerRadius::same(12))
+                                    .fill(theme::p().surface_2)
+                                    .corner_radius(theme::rounded(12))
                                     .inner_margin(Margin::symmetric(14, 12))
-                                    .stroke(Stroke::new(1.0, theme::BORDER))
+                                    .stroke(Stroke::new(1.0, theme::p().border))
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.label(
                                                 RichText::new(capitalize_first(tr.every_prefix))
                                                     .font(theme::regular(13.0))
-                                                    .color(theme::TEXT_SOFT),
+                                                    .color(theme::p().text_soft),
                                             );
                                             widgets::number_input(
                                                 ui,
@@ -1768,7 +1783,7 @@ impl RemindersApp {
                                                     )
                                                 ))
                                                 .font(theme::regular(13.0))
-                                                .color(theme::TEXT_SOFT),
+                                                .color(theme::p().text_soft),
                                             );
                                         });
                                         ui.add_space(8.0);
@@ -1776,7 +1791,7 @@ impl RemindersApp {
                                             ui.label(
                                                 RichText::new(tr.repeat_more_label)
                                                     .font(theme::regular(13.0))
-                                                    .color(theme::TEXT_SOFT),
+                                                    .color(theme::p().text_soft),
                                             );
                                             widgets::number_input(
                                                 ui,
@@ -1788,7 +1803,7 @@ impl RemindersApp {
                                             ui.label(
                                                 RichText::new(tr.repeat_more_suffix(extra))
                                                     .font(theme::regular(13.0))
-                                                    .color(theme::TEXT_SOFT),
+                                                    .color(theme::p().text_soft),
                                             );
                                         });
                                         ui.add_space(6.0);
@@ -1799,7 +1814,7 @@ impl RemindersApp {
                                                 &tr.humanize_minutes(editor.repeat_every_minutes),
                                             ))
                                             .font(theme::regular(12.0))
-                                            .color(theme::MUTED),
+                                            .color(theme::p().muted),
                                         );
                                     });
                             }
@@ -1808,13 +1823,13 @@ impl RemindersApp {
                                 ui.add_space(12.0);
                                 egui::Frame::new()
                                     .fill(theme::danger_soft())
-                                    .corner_radius(CornerRadius::same(10))
+                                    .corner_radius(theme::rounded(10))
                                     .inner_margin(Margin::symmetric(12, 9))
                                     .show(ui, |ui| {
                                         ui.label(
                                             RichText::new(format!("⚠  {error}"))
                                                 .font(theme::medium(13.0))
-                                                .color(theme::DANGER_BRIGHT),
+                                                .color(theme::p().danger_bright),
                                         );
                                     });
                             }
@@ -1850,7 +1865,7 @@ impl RemindersApp {
                                 ui.label(
                                     RichText::new(tr.esc_cancel)
                                         .font(theme::regular(12.0))
-                                        .color(theme::FAINT),
+                                        .color(theme::p().faint),
                                 );
                             });
                         });
@@ -1887,26 +1902,26 @@ impl RemindersApp {
 
         let response = egui::Modal::new(Id::unique("confirm-delete-modal"))
             .frame(modal_frame())
-            .backdrop_color(Color32::from_black_alpha(170))
+            .backdrop_color(theme::p().backdrop)
             .show(ctx, |ui| {
                 ui.set_width(420.0);
                 ui.label(
                     RichText::new("🗑")
                         .font(theme::bold(30.0))
-                        .color(theme::DANGER),
+                        .color(theme::p().danger),
                 );
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(tr.delete_title)
                         .font(theme::bold(19.0))
-                        .color(theme::TEXT),
+                        .color(theme::p().text),
                 );
                 ui.add_space(6.0);
                 ui.add(
                     Label::new(
                         RichText::new(tr.delete_body(&title))
                             .font(theme::regular(13.5))
-                            .color(theme::MUTED),
+                            .color(theme::p().muted),
                     )
                     .wrap(),
                 );
@@ -1964,21 +1979,21 @@ impl RemindersApp {
 
         let response = egui::Modal::new(Id::unique("import-modal"))
             .frame(modal_frame())
-            .backdrop_color(Color32::from_black_alpha(170))
+            .backdrop_color(theme::p().backdrop)
             .show(ctx, |ui| {
                 ui.set_width(470.0);
                 modal_title(ui, tr.import_title, tr.import_subtitle);
 
                 egui::Frame::new()
-                    .fill(theme::SURFACE_2)
-                    .corner_radius(CornerRadius::same(12))
+                    .fill(theme::p().surface_2)
+                    .corner_radius(theme::rounded(12))
                     .inner_margin(Margin::symmetric(14, 11))
-                    .stroke(Stroke::new(1.0, theme::BORDER))
+                    .stroke(Stroke::new(1.0, theme::p().border))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(format!("📄  {file_name}"))
                                 .font(theme::semibold(13.0))
-                                .color(theme::TEXT),
+                                .color(theme::p().text),
                         );
                         ui.label(
                             RichText::new(tr.import_counts(
@@ -1986,7 +2001,7 @@ impl RemindersApp {
                                 &tr.reminders_count(current_count),
                             ))
                             .font(theme::regular(12.5))
-                            .color(theme::MUTED),
+                            .color(theme::p().muted),
                         );
                     });
 
@@ -2006,7 +2021,7 @@ impl RemindersApp {
                 ui.label(
                     RichText::new(merge_note)
                         .font(theme::regular(12.0))
-                        .color(theme::MUTED),
+                        .color(theme::p().muted),
                 );
 
                 ui.add_space(12.0);
@@ -2016,7 +2031,7 @@ impl RemindersApp {
                 ui.label(
                     RichText::new(tr.replace_note(&tr.reminders_count(current_count)))
                         .font(theme::regular(12.0))
-                        .color(theme::MUTED),
+                        .color(theme::p().muted),
                 );
 
                 ui.add_space(18.0);
@@ -2052,9 +2067,12 @@ impl RemindersApp {
         let mut close = false;
         let mut new_autostart: Option<bool> = None;
         let mut new_close_to_tray: Option<bool> = None;
+        let mut new_theme: Option<ThemeMode> = None;
+        let mut theme_mode = self.store.settings.theme;
         let mut new_language: Option<Language> = None;
         let mut language = self.store.settings.language;
         let mut remote = self.store.settings.remote.clone();
+        let mut remote_help = self.remote_help;
         let mut test_channel: Option<Channel> = None;
         let mut do_export = false;
         let mut do_import = false;
@@ -2069,7 +2087,7 @@ impl RemindersApp {
 
         let response = egui::Modal::new(Id::unique("settings-modal"))
             .frame(modal_frame())
-            .backdrop_color(Color32::from_black_alpha(170))
+            .backdrop_color(theme::p().backdrop)
             .show(ctx, |ui| {
                 ui.set_width(560.0);
                 modal_title(ui, tr.settings_title, tr.settings_subtitle);
@@ -2109,24 +2127,62 @@ impl RemindersApp {
                         });
 
                         ui.add_space(18.0);
+                        widgets::section_label(ui, tr.section_appearance);
+                        ui.add_space(4.0);
+                        egui::Frame::new()
+                            .fill(theme::p().surface_2)
+                            .corner_radius(theme::rounded(12))
+                            .inner_margin(Margin::symmetric(14, 12))
+                            .stroke(Stroke::new(1.0, theme::p().border))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(tr.theme_title)
+                                        .font(theme::semibold(13.5))
+                                        .color(theme::p().text),
+                                );
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(tr.theme_desc)
+                                            .font(theme::regular(12.0))
+                                            .color(theme::p().muted),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(8.0);
+                                let options: Vec<(ThemeMode, &'static str)> = ThemeMode::ALL
+                                    .iter()
+                                    .map(|mode| {
+                                        let label = match mode {
+                                            ThemeMode::Dark => tr.theme_dark,
+                                            ThemeMode::Light => tr.theme_light,
+                                        };
+                                        (*mode, label)
+                                    })
+                                    .collect();
+                                if widgets::segmented(ui, &options, &mut theme_mode) {
+                                    new_theme = Some(theme_mode);
+                                }
+                            });
+
+                        ui.add_space(18.0);
                         widgets::section_label(ui, tr.section_language);
                         ui.add_space(4.0);
                         egui::Frame::new()
-                            .fill(theme::SURFACE_2)
-                            .corner_radius(CornerRadius::same(12))
+                            .fill(theme::p().surface_2)
+                            .corner_radius(theme::rounded(12))
                             .inner_margin(Margin::symmetric(14, 12))
-                            .stroke(Stroke::new(1.0, theme::BORDER))
+                            .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
                                 ui.label(
                                     RichText::new(tr.language_title)
                                         .font(theme::semibold(13.5))
-                                        .color(theme::TEXT),
+                                        .color(theme::p().text),
                                 );
                                 ui.add(
                                     Label::new(
                                         RichText::new(tr.language_desc)
                                             .font(theme::regular(12.0))
-                                            .color(theme::MUTED),
+                                            .color(theme::p().muted),
                                     )
                                     .wrap(),
                                 );
@@ -2154,7 +2210,7 @@ impl RemindersApp {
                             Label::new(
                                 RichText::new(tr.notifications_intro)
                                     .font(theme::regular(12.0))
-                                    .color(theme::MUTED),
+                                    .color(theme::p().muted),
                             )
                             .wrap(),
                         );
@@ -2169,6 +2225,7 @@ impl RemindersApp {
                             &mut remote.telegram.enabled,
                             telegram_testing,
                             remote_status[Channel::Telegram.index()].as_ref(),
+                            &mut remote_help[Channel::Telegram.index()],
                             |ui| {
                                 modal_label(ui, tr.telegram_token_label);
                                 widgets::secret_input(
@@ -2184,6 +2241,7 @@ impl RemindersApp {
                                     tr.telegram_chat_hint,
                                 );
                             },
+                            |ui| telegram_tutorial(ui, tr),
                         );
                         if telegram_clicked {
                             test_channel = Some(Channel::Telegram);
@@ -2200,6 +2258,7 @@ impl RemindersApp {
                             &mut remote.discord.enabled,
                             discord_testing,
                             remote_status[Channel::Discord.index()].as_ref(),
+                            &mut remote_help[Channel::Discord.index()],
                             |ui| {
                                 modal_label(ui, tr.discord_webhook_label);
                                 widgets::secret_input(
@@ -2208,6 +2267,7 @@ impl RemindersApp {
                                     tr.discord_webhook_hint,
                                 );
                             },
+                            |ui| discord_tutorial(ui, tr),
                         );
                         if discord_clicked {
                             test_channel = Some(Channel::Discord);
@@ -2218,7 +2278,7 @@ impl RemindersApp {
                             Label::new(
                                 RichText::new(format!("🔒  {}", tr.credentials_note))
                                     .font(theme::regular(11.5))
-                                    .color(theme::FAINT),
+                                    .color(theme::p().faint),
                             )
                             .wrap(),
                         );
@@ -2227,22 +2287,22 @@ impl RemindersApp {
                         widgets::section_label(ui, tr.section_data);
                         ui.add_space(4.0);
                         egui::Frame::new()
-                            .fill(theme::SURFACE_2)
-                            .corner_radius(CornerRadius::same(12))
+                            .fill(theme::p().surface_2)
+                            .corner_radius(theme::rounded(12))
                             .inner_margin(Margin::symmetric(14, 12))
-                            .stroke(Stroke::new(1.0, theme::BORDER))
+                            .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
                                 ui.label(
                                     RichText::new(tr.data_location)
                                         .font(theme::regular(12.5))
-                                        .color(theme::MUTED),
+                                        .color(theme::p().muted),
                                 );
                                 ui.add_space(3.0);
                                 ui.add(
                                     Label::new(
                                         RichText::new(data_path.display().to_string())
                                             .font(theme::medium(12.0))
-                                            .color(theme::TEXT_SOFT),
+                                            .color(theme::p().text_soft),
                                     )
                                     .wrap(),
                                 );
@@ -2276,7 +2336,7 @@ impl RemindersApp {
                                     Label::new(
                                         RichText::new(tr.backup_hint)
                                             .font(theme::regular(12.0))
-                                            .color(theme::MUTED),
+                                            .color(theme::p().muted),
                                     )
                                     .wrap(),
                                 );
@@ -2290,18 +2350,18 @@ impl RemindersApp {
                                 ui.label(
                                     RichText::new("Reminders Check")
                                         .font(theme::semibold(15.0))
-                                        .color(theme::TEXT),
+                                        .color(theme::p().text),
                                 );
                                 ui.label(
                                     RichText::new(tr.about_version(storage::APP_VERSION))
                                         .font(theme::regular(12.5))
-                                        .color(theme::MUTED),
+                                        .color(theme::p().muted),
                                 );
                                 ui.add_space(4.0);
                                 ui.label(
                                     RichText::new(tr.about_tagline)
                                         .font(theme::regular(12.5))
-                                        .color(theme::TEXT_SOFT),
+                                        .color(theme::p().text_soft),
                                 );
                                 ui.add_space(8.0);
                                 if widgets::button_sized(
@@ -2332,7 +2392,7 @@ impl RemindersApp {
                             ui.label(
                                 RichText::new(tr.autosave_note)
                                     .font(theme::regular(12.0))
-                                    .color(theme::FAINT),
+                                    .color(theme::p().faint),
                             );
                         });
                     });
@@ -2352,9 +2412,13 @@ impl RemindersApp {
         if let Some(value) = new_close_to_tray {
             self.apply_close_to_tray(value);
         }
+        if let Some(mode) = new_theme {
+            self.apply_theme(ctx, mode);
+        }
         if let Some(language) = new_language {
             self.apply_language(ctx, language);
         }
+        self.remote_help = remote_help;
         if remote != self.store.settings.remote {
             let old = &self.store.settings.remote;
             if remote.telegram.bot_token != old.telegram.bot_token
@@ -2431,15 +2495,15 @@ impl RemindersApp {
                     let color = toast.kind.color();
                     let glyph = toast.kind.glyph();
                     egui::Frame::new()
-                        .fill(theme::SURFACE_2)
-                        .corner_radius(CornerRadius::same(12))
+                        .fill(theme::p().surface_2)
+                        .corner_radius(theme::rounded(12))
                         .inner_margin(Margin::symmetric(14, 12))
                         .stroke(Stroke::new(1.0, theme::alpha(color, 130)))
                         .shadow(Shadow {
                             offset: [0, 8],
                             blur: 26,
                             spread: 0,
-                            color: Color32::from_black_alpha(120),
+                            color: theme::p().toast_shadow,
                         })
                         .show(ui, |ui| {
                             ui.set_width(396.0);
@@ -2472,7 +2536,7 @@ impl RemindersApp {
                                             Label::new(
                                                 RichText::new(&toast.message)
                                                     .font(theme::medium(13.0))
-                                                    .color(theme::TEXT),
+                                                    .color(theme::p().text),
                                             )
                                             .wrap(),
                                         );
@@ -2488,10 +2552,10 @@ impl RemindersApp {
 
 fn setting_row(ui: &mut Ui, title: &str, description: &str, toggle: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
-        .fill(theme::SURFACE_2)
-        .corner_radius(CornerRadius::same(12))
+        .fill(theme::p().surface_2)
+        .corner_radius(theme::rounded(12))
         .inner_margin(Margin::symmetric(14, 12))
-        .stroke(Stroke::new(1.0, theme::BORDER))
+        .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2501,13 +2565,13 @@ fn setting_row(ui: &mut Ui, title: &str, description: &str, toggle: impl FnOnce(
                         ui.label(
                             RichText::new(title)
                                 .font(theme::semibold(13.5))
-                                .color(theme::TEXT),
+                                .color(theme::p().text),
                         );
                         ui.add(
                             Label::new(
                                 RichText::new(description)
                                     .font(theme::regular(12.0))
-                                    .color(theme::MUTED),
+                                    .color(theme::p().muted),
                             )
                             .wrap(),
                         );
@@ -2515,6 +2579,132 @@ fn setting_row(ui: &mut Ui, title: &str, description: &str, toggle: impl FnOnce(
                 });
             });
         });
+}
+
+/// Caixa de instruções dentro de um cartão de notificação remota.
+fn tutorial_box(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
+    egui::Frame::new()
+        .fill(theme::p().input)
+        .corner_radius(theme::rounded(10))
+        .inner_margin(Margin::symmetric(12, 10))
+        .stroke(Stroke::new(1.0, theme::p().border))
+        .show(ui, add_contents);
+}
+
+fn tutorial_heading(ui: &mut Ui, text: &str) {
+    ui.label(
+        RichText::new(text)
+            .font(theme::semibold(12.5))
+            .color(theme::p().text),
+    );
+}
+
+fn tutorial_step(ui: &mut Ui, number: usize, text: &str) {
+    ui.add(
+        Label::new(
+            RichText::new(format!("{number}.  {text}"))
+                .font(theme::regular(12.0))
+                .color(theme::p().text_soft),
+        )
+        .wrap(),
+    );
+}
+
+fn tutorial_code(ui: &mut Ui, code: &str) {
+    egui::Frame::new()
+        .fill(theme::p().surface_2)
+        .corner_radius(theme::rounded(6))
+        .inner_margin(Margin::symmetric(8, 6))
+        .stroke(Stroke::new(1.0, theme::p().border))
+        .show(ui, |ui| {
+            ui.add(
+                Label::new(
+                    RichText::new(code)
+                        .font(theme::code(11.5))
+                        .color(theme::p().cyan),
+                )
+                .wrap(),
+            );
+        });
+}
+
+fn chat_id_formats_table(ui: &mut Ui, tr: &Tr) {
+    egui::Grid::new("chat-id-formats")
+        .num_columns(3)
+        .spacing(vec2(16.0, 6.0))
+        .show(ui, |ui| {
+            for header in [tr.chat_id_type, tr.chat_id_format, tr.chat_id_example] {
+                ui.label(
+                    RichText::new(header)
+                        .font(theme::semibold(11.5))
+                        .color(theme::p().muted),
+                );
+            }
+            ui.end_row();
+            let rows = [
+                (tr.chat_id_private, tr.chat_id_private_format, "123456789"),
+                (tr.chat_id_group, tr.chat_id_group_format, "-987654321"),
+                (
+                    tr.chat_id_supergroup,
+                    tr.chat_id_supergroup_format,
+                    "-1001234567890",
+                ),
+            ];
+            for (kind, format, example) in rows {
+                ui.label(
+                    RichText::new(kind)
+                        .font(theme::regular(11.5))
+                        .color(theme::p().text_soft),
+                );
+                ui.label(
+                    RichText::new(format)
+                        .font(theme::regular(11.5))
+                        .color(theme::p().text_soft),
+                );
+                ui.label(
+                    RichText::new(example)
+                        .font(theme::code(11.5))
+                        .color(theme::p().cyan),
+                );
+                ui.end_row();
+            }
+        });
+}
+
+fn telegram_tutorial(ui: &mut Ui, tr: &Tr) {
+    tutorial_box(ui, |ui| {
+        tutorial_heading(ui, tr.telegram_help_create_title);
+        ui.add_space(2.0);
+        tutorial_step(ui, 1, tr.telegram_help_step_1);
+        tutorial_step(ui, 2, tr.telegram_help_step_2);
+        tutorial_step(ui, 3, tr.telegram_help_step_3);
+        tutorial_step(ui, 4, tr.telegram_help_step_4);
+
+        ui.add_space(10.0);
+        tutorial_heading(ui, tr.telegram_help_chat_title);
+        ui.add_space(2.0);
+        tutorial_step(ui, 1, tr.telegram_help_chat_step_1);
+        tutorial_step(ui, 2, tr.telegram_help_chat_step_2);
+        ui.add_space(4.0);
+        tutorial_code(ui, tr.telegram_get_updates_url);
+        ui.add_space(4.0);
+        tutorial_step(ui, 3, tr.telegram_help_chat_step_3);
+
+        ui.add_space(10.0);
+        tutorial_heading(ui, tr.telegram_chat_formats_title);
+        ui.add_space(2.0);
+        chat_id_formats_table(ui, tr);
+    });
+}
+
+fn discord_tutorial(ui: &mut Ui, tr: &Tr) {
+    tutorial_box(ui, |ui| {
+        tutorial_heading(ui, tr.discord_help_title);
+        ui.add_space(2.0);
+        tutorial_step(ui, 1, tr.discord_help_step_1);
+        tutorial_step(ui, 2, tr.discord_help_step_2);
+        tutorial_step(ui, 3, tr.discord_help_step_3);
+    });
 }
 
 /// Cartão de configuração de um canal remoto (Telegram ou Discord).
@@ -2528,14 +2718,16 @@ fn remote_card(
     enabled: &mut bool,
     testing: bool,
     status: Option<&Result<(), String>>,
+    tutorial_open: &mut bool,
     fields: impl FnOnce(&mut Ui),
+    tutorial: impl FnOnce(&mut Ui),
 ) -> bool {
     let mut clicked = false;
     egui::Frame::new()
-        .fill(theme::SURFACE_2)
-        .corner_radius(CornerRadius::same(12))
+        .fill(theme::p().surface_2)
+        .corner_radius(theme::rounded(12))
         .inner_margin(Margin::symmetric(14, 12))
-        .stroke(Stroke::new(1.0, theme::BORDER))
+        .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2545,13 +2737,13 @@ fn remote_card(
                         ui.label(
                             RichText::new(title)
                                 .font(theme::semibold(13.5))
-                                .color(theme::TEXT),
+                                .color(theme::p().text),
                         );
                         ui.add(
                             Label::new(
                                 RichText::new(description)
                                     .font(theme::regular(12.0))
-                                    .color(theme::MUTED),
+                                    .color(theme::p().muted),
                             )
                             .wrap(),
                         );
@@ -2560,6 +2752,19 @@ fn remote_card(
             });
             ui.add_space(8.0);
             fields(ui);
+            ui.add_space(8.0);
+            let help_label = if *tutorial_open {
+                tr.tutorial_hide
+            } else {
+                tr.tutorial_show
+            };
+            if widgets::button_sized(ui, help_label, ButtonKind::Ghost, 30.0, 12.0).clicked() {
+                *tutorial_open = !*tutorial_open;
+            }
+            if *tutorial_open {
+                ui.add_space(2.0);
+                tutorial(ui);
+            }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 let label = if testing { tr.sending } else { tr.send_test };
@@ -2571,8 +2776,8 @@ fn remote_card(
                 if !testing {
                     if let Some(result) = status {
                         let (text, color) = match result {
-                            Ok(()) => (tr.status_ok.to_string(), theme::SUCCESS),
-                            Err(err) => (tr.status_failed(err), theme::DANGER),
+                            Ok(()) => (tr.status_ok.to_string(), theme::p().success),
+                            Err(err) => (tr.status_failed(err), theme::p().danger),
                         };
                         ui.add(
                             Label::new(RichText::new(text).font(theme::regular(12.0)).color(color))

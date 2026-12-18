@@ -4,7 +4,7 @@
 
 Write down tasks that need to be done from time to time — like *signing in to your email account every 6 months* or *backing up your PC every month*. When the due date arrives, Reminders Check alerts you with a system notification (and, optionally, Telegram or Discord). Once you are done, click **Done** and the count starts over from now.
 
-A lightweight native desktop app built with Rust, with a dark theme, English by default (plus Portuguese and Spanish), and your data kept 100% local.
+A lightweight native desktop app built with Rust, with dark (Epic Games–inspired) and light themes, English by default (plus Portuguese and Spanish), and your data kept 100% local.
 
 ![Reminders Check main window](docs/screenshot-main.png)
 
@@ -14,7 +14,8 @@ A lightweight native desktop app built with Rust, with a dark theme, English by 
 - **Done restarts the cycle** from the moment you click it and shows when the next alert will be.
 - **Repeated alerts until you check it**: choose how often the alert repeats and how many times (e.g. every 15 minutes, 3 more times).
 - **Native notifications**: on Windows, a toast with **Done** and **Open** buttons — you can mark the reminder as resolved right from the notification without opening the window.
-- **Remote notifications**: receive due alerts on your phone or another device through **Telegram** (Bot API) or **Discord** (webhook). Messages are sent automatically in the background, only when a reminder fires, respecting the repeat schedule.
+- **Remote notifications**: receive due alerts on your phone or another device through **Telegram** (Bot API) or **Discord** (webhook). Messages are sent automatically in the background, only when a reminder fires, respecting the repeat schedule. Step-by-step setup instructions are available right inside Settings.
+- **Dark and light themes**: choose **Dark** (default, inspired by the Epic Games Launcher) or **Light** in Settings. The change applies immediately and is saved with your settings.
 - **Languages**: English is the default interface language; you can switch to **Português (Brasil)** or **Español** in Settings at any time. The app, tray menu, notifications, dialogs, toasts and date formats update immediately.
 - **Background and system tray by default**: when you close the window, the app stays running in the tray to alert you about reminders. The tray menu has *Open*, *New reminder* and *Quit*, and left-clicking the icon brings the window back.
 - **Start with the computer by default**: the app launches minimized in the tray together with the system. On every launch, the autostart entry is re-synced with the current executable path.
@@ -25,15 +26,21 @@ A lightweight native desktop app built with Rust, with a dark theme, English by 
 
 ## Screenshots
 
-| Reminder list | New reminder |
+| Reminder list (Dark theme) | New reminder |
 | --- | --- |
 | ![Reminder list](docs/screenshot-main.png) | ![New reminder](docs/screenshot-editor.png) |
 | **Settings** | **Windows notification** |
 | ![Settings](docs/screenshot-settings.png) | ![Windows notification](docs/screenshot-notification.png) |
+| **Light theme** | **Light theme settings** |
+| ![Light theme](docs/screenshot-main-light.png) | ![Light theme settings](docs/screenshot-settings-light.png) |
 
 ### Remote notifications
 
 ![Remote notifications settings](docs/screenshot-remote.png)
+
+### Telegram setup tutorial
+
+![Telegram setup tutorial](docs/screenshot-tutorial.png)
 
 ## How it works
 
@@ -41,6 +48,15 @@ A lightweight native desktop app built with Rust, with a dark theme, English by 
 - **Done**: clicking **Done** (on the card, in the in-app toast or on the Windows notification button) sets the anchor to "now", resets the alert counter for the cycle and restarts the countdown.
 - **Repeated alerts**: if a reminder becomes due and you have not checked it yet, the app repeats the alert according to the interval and repeat limit you chose. Once the limit is reached, the reminder stays marked as **Overdue** until you check it.
 - **Pause**: a paused reminder does not fire alerts and does not appear under *Overdue*; the countdown continues from where it stopped when you resume it.
+
+## Themes
+
+Open **Settings → App theme** to choose:
+
+- **Dark** (default) — inspired by the Epic Games Launcher: charcoal/near-black surfaces, subtle borders, white text and Epic blue accents.
+- **Light** — clean, high-contrast light surfaces with the same blue accent.
+
+The theme changes immediately across the whole app (cards, modals, inputs, toasts) and is saved in `reminders.json`. Older data files without a theme setting default to Dark.
 
 ## Language
 
@@ -64,21 +80,45 @@ Reminders Check can send an alert message whenever a reminder fires (the first a
 
 > **Note:** remote notifications are alert-only (one-way). Marking a reminder as done still happens in the app or in the system notification. WhatsApp is not included in this version yet.
 
+Each remote notification card in **Settings → Remote notifications** has a **📖 How to set up** button that opens the same step-by-step instructions below, in English, Portuguese or Spanish.
+
 ### Telegram
 
-1. Open Telegram and start a chat with [@BotFather](https://t.me/BotFather).
-2. Send `/newbot`, choose a name and username, and copy the **bot token** it returns.
-3. Send any message to your new bot (or add it to a group) so it is allowed to message you.
-4. Find your **Chat ID**: you can use a helper bot such as `@userinfobot` or call `https://api.telegram.org/bot<TOKEN>/getUpdates` after messaging your bot and look for `"chat":{"id":...}`.
-5. In Reminders Check, open **Settings → Remote notifications → Telegram**, enable it, paste the **bot token** and **Chat ID**, and click **Send test**.
+1. Open Telegram and search for **BotFather**. Click the verified one — it is Telegram's official bot for creating bots.
+2. Click **Start Bot**, send `/newbot` and type a name for your bot.
+3. Choose your bot's username. It must end in `bot` — for example `tetris_bot`, `archivedbot` or `WipedBot`. With Telegram Premium you can also use `agent`, `ai`, `app` or `game`.
+4. Copy the **bot token** that was generated.
+5. Message your bot privately, or add it to a group and send `/start@your_bot_name` (using your bot's username).
+6. Open this address in your browser, replacing `YOUR_TOKEN_HERE` with your bot token:
+
+   ```text
+   https://api.telegram.org/botYOUR_TOKEN_HERE/getUpdates
+   ```
+
+7. Look for `"chat":{"id":` in the response — that number is your **Chat ID**.
+8. In Reminders Check, open **Settings → Remote notifications → Telegram**, enable it, paste the **bot token** and **Chat ID**, and click **Send test**.
+
+#### Chat ID formats
+
+| Chat type | ID format | Example |
+| --- | --- | --- |
+| Private chat | Positive number | `123456789` |
+| Common group | Negative number | `-987654321` |
+| Supergroup / Channel | Starts with `-100` | `-1001234567890` |
+
+> **Why not a shared bot token?** Reminders Check is an open-source desktop app, so a developer-owned token shipped inside it could be extracted and abused by anyone (spam, rate limits, bot revocation). Telegram also requires each chat to start the bot before receiving messages, and a shared bot would need a trusted backend to pair users securely. Creating your own bot keeps credentials private and works with no server.
 
 ### Discord
 
-1. In Discord, open the channel settings → **Integrations** → **Webhooks** → **New Webhook**.
-2. Give it a name, choose the channel and copy the **Webhook URL** (it looks like `https://discord.com/api/webhooks/...`).
+1. Open **Server Settings → Integrations → Create Webhook** (in some versions, **New Webhook**).
+2. Give it a name, choose the channel and click **Copy Webhook URL** (it looks like `https://discord.com/api/webhooks/...`).
 3. In Reminders Check, open **Settings → Remote notifications → Discord**, enable it, paste the **Webhook URL**, and click **Send test**.
 
 Only `https://` webhook URLs hosted on Discord domains (`discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com`) are accepted. Messages are truncated to fit Discord's 2000-character limit and mentions are disabled.
+
+### Signal
+
+Signal has no official public bot API. Supporting it would require a self-hosted bridge such as `signal-cli` linked to a phone number, so Signal is not included in this version.
 
 ### Credentials and privacy
 
@@ -201,7 +241,7 @@ src/
   tray.rs      system tray icon and menu
   instance.rs  single instance and activation via reminders-check:// protocol
   autostart.rs automatic startup with the system
-  theme.rs     palette, fonts (Inter) and visual style
+  theme.rs     dark (Epic-inspired) and light palettes, fonts (Inter) and visual style
   widgets.rs   custom-drawn interface components
 assets/
   icon.png, icon.ico, fonts/ (Inter, SIL OFL license in fonts/OFL.txt)

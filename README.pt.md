@@ -4,7 +4,7 @@
 
 Anote tarefas que precisam ser feitas de tempos em tempos — como *entrar na conta de e-mail a cada 6 meses* ou *fazer backup do PC todo mês*. Quando o prazo chega, o Reminders Check avisa com uma notificação do sistema (e, opcionalmente, pelo Telegram ou Discord). Depois de fazer, clique em **Conferido** e a contagem recomeça a partir de agora.
 
-Aplicativo desktop nativo em Rust, leve, com tema escuro, inglês como idioma padrão (além de português e espanhol) e dados 100% locais.
+Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher da Epic Games) e claro, inglês como idioma padrão (além de português e espanhol) e dados 100% locais.
 
 ![Janela principal do Reminders Check](docs/screenshot-main.png)
 
@@ -14,7 +14,8 @@ Aplicativo desktop nativo em Rust, leve, com tema escuro, inglês como idioma pa
 - **Conferido reinicia o ciclo** a partir do momento do clique e mostra quando será o próximo aviso.
 - **Avisos repetidos até você conferir**: defina de quanto em quanto tempo o aviso se repete e quantas vezes (ex.: a cada 15 minutos, mais 3 vezes).
 - **Notificações nativas**: no Windows, um toast com os botões **Conferido** e **Abrir** — dá para marcar o lembrete como resolvido direto na notificação, sem abrir a janela.
-- **Notificações remotas**: receba os avisos de vencimento no celular ou em outro dispositivo pelo **Telegram** (Bot API) ou pelo **Discord** (webhook). As mensagens são enviadas automaticamente em segundo plano, somente quando um lembrete dispara, respeitando as repetições.
+- **Notificações remotas**: receba os avisos de vencimento no celular ou em outro dispositivo pelo **Telegram** (Bot API) ou pelo **Discord** (webhook). As mensagens são enviadas automaticamente em segundo plano, somente quando um lembrete dispara, respeitando as repetições. Há instruções passo a passo de configuração dentro das Configurações.
+- **Temas escuro e claro**: escolha **Escuro** (padrão, inspirado no launcher da Epic Games) ou **Claro** nas Configurações. A mudança é aplicada na hora e fica salva com as suas configurações.
 - **Idiomas**: o inglês é o idioma padrão da interface; você pode mudar para **Português (Brasil)** ou **Español** a qualquer momento nas Configurações. O app, o menu da bandeja, as notificações, os diálogos, os toasts e os formatos de data mudam na hora.
 - **Segundo plano e bandeja do sistema por padrão**: ao fechar a janela, o app continua rodando na bandeja para avisar dos lembretes. O menu da bandeja tem *Abrir*, *Novo lembrete* e *Sair*, e um clique esquerdo no ícone traz a janela de volta.
 - **Iniciar com o computador por padrão**: o app abre minimizado na bandeja junto com o sistema. A cada execução, o caminho do executável no item de inicialização automática é atualizado.
@@ -25,15 +26,21 @@ Aplicativo desktop nativo em Rust, leve, com tema escuro, inglês como idioma pa
 
 ## Capturas de tela
 
-| Lista de lembretes | Novo lembrete |
+| Lista de lembretes (tema Escuro) | Novo lembrete |
 | --- | --- |
 | ![Lista de lembretes](docs/screenshot-main.png) | ![Novo lembrete](docs/screenshot-editor.png) |
 | **Configurações** | **Notificação do Windows** |
 | ![Configurações](docs/screenshot-settings.png) | ![Notificação do Windows](docs/screenshot-notification.png) |
+| **Tema claro** | **Configurações no tema claro** |
+| ![Tema claro](docs/screenshot-main-light.png) | ![Configurações no tema claro](docs/screenshot-settings-light.png) |
 
 ### Notificações remotas
 
 ![Configurações de notificações remotas](docs/screenshot-remote.png)
+
+### Tutorial de configuração do Telegram
+
+![Tutorial de configuração do Telegram](docs/screenshot-tutorial.png)
 
 ## Como funciona
 
@@ -41,6 +48,15 @@ Aplicativo desktop nativo em Rust, leve, com tema escuro, inglês como idioma pa
 - **Conferido**: ao clicar em **Conferido** (no cartão, no aviso dentro do app ou no botão da notificação do Windows), a âncora vira "agora", o contador de avisos do ciclo é zerado e a contagem regressiva começa de novo.
 - **Avisos repetidos**: se o lembrete vencer e você ainda não tiver conferido, o app repete o aviso conforme o intervalo e o limite de repetições escolhidos. Ao atingir o limite, o lembrete continua marcado como **Vencido** até você conferir.
 - **Pausar**: um lembrete pausado não dispara avisos nem aparece em *Vencidos*; a contagem continua de onde parou quando ele é retomado.
+
+## Temas
+
+Abra **Configurações → Tema do app** para escolher:
+
+- **Escuro** (padrão) — inspirado no launcher da Epic Games: superfícies em carvão/quase preto, bordas discretas, texto branco e azul Epic como destaque.
+- **Claro** — superfícies claras e de alto contraste com o mesmo azul de destaque.
+
+O tema muda na hora em todo o app (cartões, modais, campos, toasts) e fica salvo em `reminders.json`. Arquivos de dados antigos sem configuração de tema passam a usar o tema Escuro.
 
 ## Idioma
 
@@ -64,21 +80,45 @@ O Reminders Check pode enviar uma mensagem de alerta sempre que um lembrete disp
 
 > **Observação:** as notificações remotas são apenas de alerta (mão única). Marcar o lembrete como conferido continua sendo feito no app ou na notificação do sistema. O WhatsApp ainda não está incluído nesta versão.
 
+Cada cartão de notificação remota em **Configurações → Notificações remotas** tem um botão **📖 Como configurar** que abre as mesmas instruções passo a passo abaixo, em inglês, português ou espanhol.
+
 ### Telegram
 
-1. Abra o Telegram e inicie uma conversa com o [@BotFather](https://t.me/BotFather).
-2. Envie `/newbot`, escolha um nome e um usuário e copie o **token do bot** retornado.
-3. Envie qualquer mensagem para o seu novo bot (ou adicione-o a um grupo) para que ele possa te mandar mensagens.
-4. Descubra o seu **ID do chat**: use um bot auxiliar como `@userinfobot` ou acesse `https://api.telegram.org/bot<TOKEN>/getUpdates` depois de mandar uma mensagem para o bot e procure por `"chat":{"id":...}`.
-5. No Reminders Check, abra **Configurações → Notificações remotas → Telegram**, ative, cole o **token do bot** e o **ID do chat** e clique em **Enviar teste**.
+1. Abra o Telegram e pesquise por **BotFather**. Clique no verificado — ele é um bot oficial do Telegram que serve para usuários criarem bots.
+2. Clique em **Start Bot**, digite `/newbot` e digite um nome para o seu bot.
+3. Escolha o username do seu bot. Ele deve terminar em `bot` — por exemplo `tetris_bot`, `archivedbot` ou `WipedBot`. Com Telegram Premium você também pode usar `agent`, `ai`, `app` ou `game`.
+4. Agora copie o **token do bot** que foi gerado.
+5. Converse com o bot no privado, ou adicione-o a um grupo e digite `/start@nome_do_seu_bot` (usando o username do seu bot).
+6. Abra o navegador e digite, trocando `SEU_TOKEN_AQUI` pelo token do seu bot:
+
+   ```text
+   https://api.telegram.org/botSEU_TOKEN_AQUI/getUpdates
+   ```
+
+7. Procure por `"chat":{"id":` na resposta — esse número é o **Chat ID**.
+8. No Reminders Check, abra **Configurações → Notificações remotas → Telegram**, ative, cole o **token do bot** e o **Chat ID** e clique em **Enviar teste**.
+
+#### Formatos dos Chat IDs
+
+| Tipo de chat | Formato do ID | Exemplo |
+| --- | --- | --- |
+| Chat privado | Número positivo | `123456789` |
+| Grupo comum | Número negativo | `-987654321` |
+| Supergrupo / Canal | Começa com `-100` | `-1001234567890` |
+
+> **Por que não usar um token de bot compartilhado?** O Reminders Check é um app desktop de código aberto, então um token do desenvolvedor embutido no programa poderia ser extraído e usado por qualquer pessoa (spam, limites de taxa, bloqueio do bot). Além disso, o Telegram exige que cada chat inicie o bot antes de receber mensagens, e um bot compartilhado precisaria de um servidor confiável para parear os usuários com segurança. Criar o seu próprio bot mantém as credenciais privadas e funciona sem servidor.
 
 ### Discord
 
-1. No Discord, abra as configurações do canal → **Integrações** → **Webhooks** → **Novo Webhook**.
-2. Dê um nome, escolha o canal e copie a **URL do webhook** (parecida com `https://discord.com/api/webhooks/...`).
+1. Abra **Server Settings → Integrations → Create Webhook** (em algumas versões, **New Webhook**).
+2. Dê um nome, escolha o canal e clique em **Copy Webhook URL** (parecida com `https://discord.com/api/webhooks/...`).
 3. No Reminders Check, abra **Configurações → Notificações remotas → Discord**, ative, cole a **URL do webhook** e clique em **Enviar teste**.
 
 Somente URLs `https://` hospedadas em domínios do Discord (`discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com`) são aceitas. As mensagens são cortadas para caber no limite de 2000 caracteres do Discord e as menções são desativadas.
+
+### Signal
+
+O Signal não tem uma API oficial de bots. Para dar suporte seria preciso usar uma ponte auto-hospedada como o `signal-cli`, vinculada a um número de telefone, então o Signal não está incluído nesta versão.
 
 ### Credenciais e privacidade
 
@@ -201,7 +241,7 @@ src/
   tray.rs      ícone e menu da bandeja do sistema
   instance.rs  instância única e ativação pelo protocolo reminders-check://
   autostart.rs início automático com o sistema
-  theme.rs     paleta, fontes (Inter) e estilo visual
+  theme.rs     paletas (escura inspirada na Epic e clara), fontes (Inter) e estilo visual
   widgets.rs   componentes de interface desenhados sob medida
 assets/
   icon.png, icon.ico, fonts/ (Inter, licença SIL OFL em fonts/OFL.txt)

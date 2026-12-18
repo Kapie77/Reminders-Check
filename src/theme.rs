@@ -1,44 +1,205 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - paleta de cores, tipografia e estilo visual.
+// Reminders Check - paletas de cores (escuro inspirado na Epic Games e claro),
+// tipografia e estilo visual.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, RwLock};
 
 use egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Stroke,
     TextStyle, ThemePreference, Vec2, Visuals,
 };
+use serde::{Deserialize, Serialize};
+
+/// Tema visual do aplicativo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl ThemeMode {
+    pub const ALL: [ThemeMode; 2] = [ThemeMode::Dark, ThemeMode::Light];
+}
 
 // ---------------------------------------------------------------------------
-// Paleta (tema escuro)
+// Paleta dinâmica
 // ---------------------------------------------------------------------------
 
-pub const BG: Color32 = Color32::from_rgb(0x0B, 0x0D, 0x14);
-pub const SIDEBAR: Color32 = Color32::from_rgb(0x0F, 0x12, 0x1C);
-pub const SURFACE: Color32 = Color32::from_rgb(0x15, 0x19, 0x25);
-pub const SURFACE_2: Color32 = Color32::from_rgb(0x1C, 0x22, 0x32);
-pub const SURFACE_3: Color32 = Color32::from_rgb(0x26, 0x2E, 0x44);
-pub const INPUT: Color32 = Color32::from_rgb(0x0D, 0x10, 0x19);
-pub const BORDER: Color32 = Color32::from_rgb(0x22, 0x29, 0x3A);
-pub const BORDER_STRONG: Color32 = Color32::from_rgb(0x33, 0x3D, 0x57);
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    pub dark: bool,
+    pub bg: Color32,
+    pub sidebar: Color32,
+    pub surface: Color32,
+    pub surface_2: Color32,
+    pub surface_3: Color32,
+    pub input: Color32,
+    pub border: Color32,
+    pub border_strong: Color32,
 
-pub const TEXT: Color32 = Color32::from_rgb(0xF2, 0xF4, 0xFA);
-pub const TEXT_SOFT: Color32 = Color32::from_rgb(0xC5, 0xCC, 0xDD);
-pub const MUTED: Color32 = Color32::from_rgb(0x8E, 0x99, 0xB4);
-pub const FAINT: Color32 = Color32::from_rgb(0x5F, 0x6A, 0x84);
+    pub text: Color32,
+    pub text_soft: Color32,
+    pub muted: Color32,
+    pub faint: Color32,
 
-pub const ACCENT: Color32 = Color32::from_rgb(0x7C, 0x5C, 0xFF);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x92, 0x78, 0xFF);
-pub const ACCENT_PRESSED: Color32 = Color32::from_rgb(0x69, 0x4A, 0xEA);
-pub const CYAN: Color32 = Color32::from_rgb(0x22, 0xD3, 0xEE);
-pub const SUCCESS: Color32 = Color32::from_rgb(0x34, 0xD3, 0x99);
-pub const SUCCESS_BRIGHT: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x9A);
-pub const WARNING: Color32 = Color32::from_rgb(0xFB, 0xBF, 0x24);
-pub const DANGER: Color32 = Color32::from_rgb(0xF8, 0x71, 0x71);
-pub const DANGER_BRIGHT: Color32 = Color32::from_rgb(0xFB, 0x8A, 0x8A);
-pub const DANGER_SOLID: Color32 = Color32::from_rgb(0xEF, 0x44, 0x44);
+    pub accent: Color32,
+    pub accent_hover: Color32,
+    pub accent_pressed: Color32,
+    pub cyan: Color32,
+    pub success: Color32,
+    pub success_bright: Color32,
+    pub success_pressed: Color32,
+    pub success_fg: Color32,
+    pub warning: Color32,
+    pub danger: Color32,
+    pub danger_bright: Color32,
+    pub danger_solid: Color32,
+    pub danger_pressed: Color32,
+
+    pub secondary_pressed: Color32,
+    pub toggle_track: Color32,
+    pub progress_track: Color32,
+    pub selected_bg: Color32,
+    pub selected_border: Color32,
+    pub selected_fg: Color32,
+    pub selected_icon: Color32,
+    pub selected_badge_bg: Color32,
+    pub selected_badge_fg: Color32,
+
+    pub backdrop: Color32,
+    pub shadow: Color32,
+    pub toast_shadow: Color32,
+
+    /// Fator aplicado aos cantos arredondados (o tema escuro é mais reto,
+    /// no estilo do launcher da Epic Games).
+    pub radius_scale: f32,
+}
+
+impl Palette {
+    /// Tema escuro inspirado no launcher da Epic Games: fundos em carvão
+    /// quase preto, bordas discretas, texto branco e azul Epic como destaque.
+    pub fn dark() -> Self {
+        let accent = Color32::from_rgb(0x00, 0x74, 0xE4);
+        let white = Color32::WHITE;
+        Self {
+            dark: true,
+            bg: Color32::from_rgb(0x10, 0x10, 0x14),
+            sidebar: Color32::from_rgb(0x0B, 0x0B, 0x0F),
+            surface: Color32::from_rgb(0x18, 0x18, 0x1D),
+            surface_2: Color32::from_rgb(0x20, 0x20, 0x27),
+            surface_3: Color32::from_rgb(0x2A, 0x2A, 0x33),
+            input: Color32::from_rgb(0x0D, 0x0D, 0x11),
+            border: Color32::from_rgb(0x2C, 0x2C, 0x35),
+            border_strong: Color32::from_rgb(0x3E, 0x3E, 0x4A),
+
+            text: Color32::from_rgb(0xF5, 0xF5, 0xF7),
+            text_soft: Color32::from_rgb(0xC9, 0xC9, 0xD1),
+            muted: Color32::from_rgb(0x96, 0x96, 0xA1),
+            faint: Color32::from_rgb(0x6A, 0x6A, 0x76),
+
+            accent,
+            accent_hover: Color32::from_rgb(0x2E, 0x8F, 0xF2),
+            accent_pressed: Color32::from_rgb(0x00, 0x5C, 0xB8),
+            cyan: Color32::from_rgb(0x26, 0xBB, 0xFF),
+            success: Color32::from_rgb(0x2F, 0xCB, 0x7C),
+            success_bright: Color32::from_rgb(0x4A, 0xDE, 0x9A),
+            success_pressed: Color32::from_rgb(0x22, 0xA8, 0x62),
+            success_fg: Color32::from_rgb(0x06, 0x2A, 0x19),
+            warning: Color32::from_rgb(0xF5, 0xB9, 0x42),
+            danger: Color32::from_rgb(0xF2, 0x6B, 0x6B),
+            danger_bright: Color32::from_rgb(0xFF, 0x8A, 0x8A),
+            danger_solid: Color32::from_rgb(0xE5, 0x48, 0x4D),
+            danger_pressed: Color32::from_rgb(0xC9, 0x3A, 0x3F),
+
+            secondary_pressed: Color32::from_rgb(0x34, 0x34, 0x3F),
+            toggle_track: Color32::from_rgb(0x33, 0x33, 0x3D),
+            progress_track: alpha(white, 18),
+            selected_bg: alpha(accent, 40),
+            selected_border: alpha(accent, 100),
+            selected_fg: white,
+            selected_icon: Color32::from_rgb(0x2E, 0x8F, 0xF2),
+            selected_badge_bg: alpha(white, 28),
+            selected_badge_fg: white,
+
+            backdrop: Color32::from_black_alpha(180),
+            shadow: Color32::from_black_alpha(160),
+            toast_shadow: Color32::from_black_alpha(130),
+            radius_scale: 0.55,
+        }
+    }
+
+    /// Tema claro, limpo e de alto contraste.
+    pub fn light() -> Self {
+        let accent = Color32::from_rgb(0x00, 0x74, 0xE4);
+        Self {
+            dark: false,
+            bg: Color32::from_rgb(0xF1, 0xF3, 0xF6),
+            sidebar: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            surface_2: Color32::from_rgb(0xF4, 0xF6, 0xF9),
+            surface_3: Color32::from_rgb(0xE7, 0xEB, 0xF1),
+            input: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            border: Color32::from_rgb(0xD9, 0xDF, 0xE8),
+            border_strong: Color32::from_rgb(0xBE, 0xC7, 0xD4),
+
+            text: Color32::from_rgb(0x15, 0x17, 0x1C),
+            text_soft: Color32::from_rgb(0x36, 0x3C, 0x47),
+            muted: Color32::from_rgb(0x5F, 0x68, 0x77),
+            faint: Color32::from_rgb(0x8A, 0x93, 0xA2),
+
+            accent,
+            accent_hover: Color32::from_rgb(0x1B, 0x86, 0xF0),
+            accent_pressed: Color32::from_rgb(0x00, 0x5F, 0xBF),
+            cyan: Color32::from_rgb(0x0B, 0x7F, 0xAD),
+            success: Color32::from_rgb(0x12, 0x9A, 0x63),
+            success_bright: Color32::from_rgb(0x0E, 0x84, 0x55),
+            success_pressed: Color32::from_rgb(0x0B, 0x6F, 0x47),
+            success_fg: Color32::WHITE,
+            warning: Color32::from_rgb(0xA8, 0x65, 0x0A),
+            danger: Color32::from_rgb(0xD1, 0x43, 0x43),
+            danger_bright: Color32::from_rgb(0xB8, 0x30, 0x30),
+            danger_solid: Color32::from_rgb(0xDC, 0x3B, 0x3B),
+            danger_pressed: Color32::from_rgb(0xBF, 0x2E, 0x2E),
+
+            secondary_pressed: Color32::from_rgb(0xD5, 0xDC, 0xE6),
+            toggle_track: Color32::from_rgb(0xC4, 0xCC, 0xD8),
+            progress_track: Color32::from_black_alpha(26),
+            selected_bg: alpha(accent, 28),
+            selected_border: alpha(accent, 90),
+            selected_fg: Color32::from_rgb(0x0B, 0x4F, 0x94),
+            selected_icon: accent,
+            selected_badge_bg: alpha(accent, 40),
+            selected_badge_fg: Color32::from_rgb(0x00, 0x5C, 0xB8),
+
+            backdrop: Color32::from_black_alpha(90),
+            shadow: Color32::from_black_alpha(55),
+            toast_shadow: Color32::from_black_alpha(45),
+            radius_scale: 1.0,
+        }
+    }
+}
+
+static CURRENT: LazyLock<RwLock<Palette>> = LazyLock::new(|| RwLock::new(Palette::dark()));
+
 pub const WHITE: Color32 = Color32::WHITE;
+
+/// Paleta ativa no momento.
+pub fn p() -> Palette {
+    *CURRENT.read().unwrap_or_else(|err| err.into_inner())
+}
+
+/// Raio de canto adaptado ao tema atual.
+pub fn rounded(base: u8) -> CornerRadius {
+    let scale = p().radius_scale;
+    let value = (f32::from(base) * scale)
+        .round()
+        .clamp(3.0, f32::from(base)) as u8;
+    CornerRadius::same(value)
+}
 
 /// Cor com transparência (alfa não pré-multiplicado).
 pub fn alpha(color: Color32, a: u8) -> Color32 {
@@ -46,15 +207,18 @@ pub fn alpha(color: Color32, a: u8) -> Color32 {
 }
 
 pub fn accent_soft() -> Color32 {
-    alpha(ACCENT, 40)
+    let palette = p();
+    alpha(palette.accent, if palette.dark { 40 } else { 28 })
 }
 
 pub fn danger_soft() -> Color32 {
-    alpha(DANGER, 32)
+    let palette = p();
+    alpha(palette.danger, if palette.dark { 32 } else { 24 })
 }
 
 pub fn cyan_soft() -> Color32 {
-    alpha(CYAN, 30)
+    let palette = p();
+    alpha(palette.cyan, if palette.dark { 30 } else { 22 })
 }
 
 /// Mistura duas cores (0.0 = `a`, 1.0 = `b`).
@@ -106,10 +270,12 @@ pub fn bold(size: f32) -> FontId {
     FontId::new(size, family_bold())
 }
 
-/// Aplica fontes (Inter + emojis do egui) e o tema escuro personalizado.
-pub fn setup(ctx: &Context) {
-    ctx.set_theme(ThemePreference::Dark);
+pub fn code(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
 
+/// Aplica fontes (Inter + emojis do egui) e o tema escolhido.
+pub fn setup(ctx: &Context, mode: ThemeMode) {
     let mut fonts = FontDefinitions::default();
     let inter: [(&str, &'static [u8]); 4] = [
         (
@@ -181,56 +347,81 @@ pub fn setup(ctx: &Context) {
             TextStyle::Monospace,
             FontId::new(13.0, FontFamily::Monospace),
         );
+    });
 
-        let mut visuals = Visuals::dark();
-        visuals.override_text_color = Some(TEXT);
-        visuals.panel_fill = BG;
-        visuals.window_fill = SURFACE;
-        visuals.window_stroke = Stroke::new(1.0, BORDER);
-        visuals.window_corner_radius = CornerRadius::same(18);
-        visuals.menu_corner_radius = CornerRadius::same(12);
-        visuals.extreme_bg_color = INPUT;
-        visuals.faint_bg_color = SURFACE;
-        visuals.hyperlink_color = CYAN;
-        visuals.warn_fg_color = WARNING;
-        visuals.error_fg_color = DANGER;
-        visuals.selection.bg_fill = alpha(ACCENT, 96);
-        visuals.selection.stroke = Stroke::new(1.0, ACCENT_HOVER);
-        visuals.text_cursor.stroke = Stroke::new(2.0, ACCENT_HOVER);
+    apply(ctx, mode);
+}
 
-        let radius = CornerRadius::same(10);
-        visuals.widgets.noninteractive.bg_fill = SURFACE;
-        visuals.widgets.noninteractive.weak_bg_fill = SURFACE;
-        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
+/// Aplica a paleta do tema escolhido e atualiza os estilos do egui na hora.
+pub fn apply(ctx: &Context, mode: ThemeMode) {
+    let palette = match mode {
+        ThemeMode::Dark => Palette::dark(),
+        ThemeMode::Light => Palette::light(),
+    };
+    {
+        let mut current = CURRENT.write().unwrap_or_else(|err| err.into_inner());
+        *current = palette;
+    }
+
+    ctx.set_theme(match mode {
+        ThemeMode::Dark => ThemePreference::Dark,
+        ThemeMode::Light => ThemePreference::Light,
+    });
+
+    ctx.all_styles_mut(|style| {
+        let mut visuals = if palette.dark {
+            Visuals::dark()
+        } else {
+            Visuals::light()
+        };
+        visuals.override_text_color = Some(palette.text);
+        visuals.panel_fill = palette.bg;
+        visuals.window_fill = palette.surface;
+        visuals.window_stroke = Stroke::new(1.0, palette.border);
+        visuals.window_corner_radius = rounded(18);
+        visuals.menu_corner_radius = rounded(12);
+        visuals.extreme_bg_color = palette.input;
+        visuals.faint_bg_color = palette.surface;
+        visuals.hyperlink_color = palette.cyan;
+        visuals.warn_fg_color = palette.warning;
+        visuals.error_fg_color = palette.danger;
+        visuals.selection.bg_fill = alpha(palette.accent, 96);
+        visuals.selection.stroke = Stroke::new(1.0, palette.accent_hover);
+        visuals.text_cursor.stroke = Stroke::new(2.0, palette.accent_hover);
+
+        let radius = rounded(10);
+        visuals.widgets.noninteractive.bg_fill = palette.surface;
+        visuals.widgets.noninteractive.weak_bg_fill = palette.surface;
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, palette.border);
+        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, palette.text);
         visuals.widgets.noninteractive.corner_radius = radius;
         visuals.widgets.noninteractive.expansion = 0.0;
 
-        visuals.widgets.inactive.bg_fill = SURFACE_2;
-        visuals.widgets.inactive.weak_bg_fill = SURFACE_2;
-        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+        visuals.widgets.inactive.bg_fill = palette.surface_2;
+        visuals.widgets.inactive.weak_bg_fill = palette.surface_2;
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, palette.border);
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text);
         visuals.widgets.inactive.corner_radius = radius;
         visuals.widgets.inactive.expansion = 0.0;
 
-        visuals.widgets.hovered.bg_fill = SURFACE_3;
-        visuals.widgets.hovered.weak_bg_fill = SURFACE_3;
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
-        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, WHITE);
+        visuals.widgets.hovered.bg_fill = palette.surface_3;
+        visuals.widgets.hovered.weak_bg_fill = palette.surface_3;
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, palette.border_strong);
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text);
         visuals.widgets.hovered.corner_radius = radius;
         visuals.widgets.hovered.expansion = 0.0;
 
-        visuals.widgets.active.bg_fill = Color32::from_rgb(0x31, 0x3B, 0x57);
-        visuals.widgets.active.weak_bg_fill = Color32::from_rgb(0x31, 0x3B, 0x57);
-        visuals.widgets.active.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
-        visuals.widgets.active.fg_stroke = Stroke::new(1.0, WHITE);
+        visuals.widgets.active.bg_fill = palette.secondary_pressed;
+        visuals.widgets.active.weak_bg_fill = palette.secondary_pressed;
+        visuals.widgets.active.bg_stroke = Stroke::new(1.0, palette.border_strong);
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0, palette.text);
         visuals.widgets.active.corner_radius = radius;
         visuals.widgets.active.expansion = 0.0;
 
-        visuals.widgets.open.bg_fill = SURFACE_3;
-        visuals.widgets.open.weak_bg_fill = SURFACE_3;
-        visuals.widgets.open.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
-        visuals.widgets.open.fg_stroke = Stroke::new(1.0, TEXT);
+        visuals.widgets.open.bg_fill = palette.surface_3;
+        visuals.widgets.open.weak_bg_fill = palette.surface_3;
+        visuals.widgets.open.bg_stroke = Stroke::new(1.0, palette.border_strong);
+        visuals.widgets.open.fg_stroke = Stroke::new(1.0, palette.text);
         visuals.widgets.open.corner_radius = radius;
         visuals.widgets.open.expansion = 0.0;
 

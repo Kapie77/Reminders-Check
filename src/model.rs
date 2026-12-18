@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::i18n::{Language, Tr};
+use crate::theme::ThemeMode;
 
 /// Unidade de recorrência de um lembrete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -301,6 +302,9 @@ pub struct Settings {
     /// Idioma da interface (padrão: inglês).
     #[serde(default)]
     pub language: Language,
+    /// Tema visual (padrão: escuro).
+    #[serde(default)]
+    pub theme: ThemeMode,
     /// Canais de notificação remota (Telegram, Discord).
     #[serde(default)]
     pub remote: RemoteSettings,
@@ -313,6 +317,7 @@ impl Default for Settings {
             autostart: true,
             tray_hint_shown: false,
             language: Language::En,
+            theme: ThemeMode::Dark,
             remote: RemoteSettings::default(),
         }
     }
@@ -499,6 +504,7 @@ mod tests {
         assert!(settings.autostart);
         assert!(settings.close_to_tray);
         assert_eq!(settings.language, Language::En);
+        assert_eq!(settings.theme, ThemeMode::Dark);
         assert!(!settings.remote.telegram.enabled);
         assert!(!settings.remote.discord.enabled);
 
@@ -507,6 +513,15 @@ mod tests {
         assert!(old.settings.autostart);
         assert!(old.settings.close_to_tray);
         assert_eq!(old.settings.language, Language::En);
+        assert_eq!(old.settings.theme, ThemeMode::Dark);
+    }
+
+    #[test]
+    fn theme_mode_serializes() {
+        let json = serde_json::to_string(&ThemeMode::Light).unwrap();
+        assert_eq!(json, "\"light\"");
+        let back: ThemeMode = serde_json::from_str("\"dark\"").unwrap();
+        assert_eq!(back, ThemeMode::Dark);
     }
 
     #[test]
