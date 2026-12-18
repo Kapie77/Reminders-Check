@@ -7,6 +7,8 @@ use chrono::{DateTime, Duration, Months, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::i18n::{Language, Tr};
+
 /// Unidade de recorrência de um lembrete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -24,36 +26,6 @@ impl IntervalUnit {
         IntervalUnit::Months,
         IntervalUnit::Years,
     ];
-
-    /// Rótulo no plural (usado em "a cada 6 meses").
-    pub fn plural(self) -> &'static str {
-        match self {
-            IntervalUnit::Days => "dias",
-            IntervalUnit::Weeks => "semanas",
-            IntervalUnit::Months => "meses",
-            IntervalUnit::Years => "anos",
-        }
-    }
-
-    /// Rótulo no singular.
-    pub fn singular(self) -> &'static str {
-        match self {
-            IntervalUnit::Days => "dia",
-            IntervalUnit::Weeks => "semana",
-            IntervalUnit::Months => "mês",
-            IntervalUnit::Years => "ano",
-        }
-    }
-
-    /// Rótulo curto para os botões de seleção.
-    pub fn button_label(self) -> &'static str {
-        match self {
-            IntervalUnit::Days => "Dias",
-            IntervalUnit::Weeks => "Semanas",
-            IntervalUnit::Months => "Meses",
-            IntervalUnit::Years => "Anos",
-        }
-    }
 
     /// Soma `amount` unidades a `base`, respeitando o calendário
     /// (ex.: 31/01 + 1 mês = 28/02 em anos não bissextos).
@@ -168,15 +140,9 @@ impl Reminder {
         self.active && now >= self.next_due()
     }
 
-    /// "a cada 6 meses"
-    pub fn interval_phrase(&self) -> String {
-        let n = self.interval_value.max(1);
-        let unit = if n == 1 {
-            self.interval_unit.singular()
-        } else {
-            self.interval_unit.plural()
-        };
-        format!("a cada {n} {unit}")
+    /// "a cada 6 meses" / "every 6 months"
+    pub fn interval_phrase(&self, tr: &Tr) -> String {
+        tr.interval_phrase(self.interval_value, self.interval_unit)
     }
 
     /// Total de avisos por ciclo (o primeiro + as repetições).
@@ -189,19 +155,13 @@ impl Reminder {
     }
 
     /// Resumo curto do plano de avisos, para exibição.
-    pub fn repeat_phrase(&self) -> Option<String> {
+    pub fn repeat_phrase(&self, tr: &Tr) -> Option<String> {
         if self.repeat_every_minutes == 0 || self.repeat_max == 0 {
             return None;
         }
-        let n = self.repeat_max;
-        let vezes = if n == 1 {
-            "vez".to_string()
-        } else {
-            format!("{n} vezes")
-        };
-        Some(format!(
-            "repete mais {vezes} a cada {}",
-            humanize_minutes(self.repeat_every_minutes)
+        Some(tr.repeat_phrase(
+            self.repeat_max,
+            &tr.humanize_minutes(self.repeat_every_minutes),
         ))
     }
 
@@ -213,38 +173,38 @@ impl Reminder {
     }
 
     /// Descrição do tempo restante (ou atraso) em relação a `now`.
-    pub fn countdown_label(&self, now: DateTime<Utc>) -> String {
+    pub fn countdown_label(&self, now: DateTime<Utc>, tr: &Tr) -> String {
         if !self.active {
-            return "Pausado".to_string();
+            return tr.status_paused.to_string();
         }
         let due = self.next_due();
         if now >= due {
-            format!("Vencido há {}", humanize_span(due, now))
+            tr.countdown_due(&tr.humanize_span(due, now))
         } else {
-            format!("em {}", humanize_span(now, due))
+            tr.countdown_in(&tr.humanize_span(now, due))
         }
     }
 
     /// Rótulo curto para o "pill" de status.
-    pub fn status_label(&self, now: DateTime<Utc>) -> String {
+    pub fn status_label(&self, now: DateTime<Utc>, tr: &Tr) -> String {
         if !self.active {
-            return "Pausado".to_string();
+            return tr.status_paused.to_string();
         }
         let due = self.next_due();
         if now >= due {
-            return "Vencido".to_string();
+            return tr.status_due.to_string();
         }
         let days = (due - now).num_days();
         if days >= 60 {
-            format!("Em {}", compact_span(now, due))
+            tr.status_in_compact(&tr.compact_span(now, due))
         } else if days >= 1 {
-            format!("Em {} dia{}", days, if days == 1 { "" } else { "s" })
+            tr.status_in_days(days)
         } else {
             let hours = (due - now).num_hours();
             if hours >= 1 {
-                format!("Em {hours} h")
+                tr.status_in_hours(hours)
             } else {
-                "Em breve".to_string()
+                tr.status_soon.to_string()
             }
         }
     }
@@ -283,22 +243,77 @@ impl Reminder {
     }
 }
 
+/// Configurações do Telegram.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct TelegramSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub bot_token: String,
+    #[serde(default)]
+    pub chat_id: String,
+}
+
+impl TelegramSettings {
+    /// Ativado e com credenciais preenchidas.
+    pub fn is_ready(&self) -> bool {
+        self.enabled && !self.bot_token.trim().is_empty() && !self.chat_id.trim().is_empty()
+    }
+}
+
+/// Configurações do Discord.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct DiscordSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub webhook_url: String,
+}
+
+impl DiscordSettings {
+    /// Ativado e com webhook preenchido.
+    pub fn is_ready(&self) -> bool {
+        self.enabled && !self.webhook_url.trim().is_empty()
+    }
+}
+
+/// Configurações das notificações remotas.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct RemoteSettings {
+    #[serde(default)]
+    pub telegram: TelegramSettings,
+    #[serde(default)]
+    pub discord: DiscordSettings,
+}
+
 /// Configurações persistidas do aplicativo.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     /// Ao fechar a janela, continuar rodando na bandeja do sistema.
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
+    /// Iniciar automaticamente com o sistema (padrão: ligado).
+    #[serde(default = "default_true")]
+    pub autostart: bool,
     /// Já explicamos ao usuário que o app continua na bandeja?
     #[serde(default)]
     pub tray_hint_shown: bool,
+    /// Idioma da interface (padrão: inglês).
+    #[serde(default)]
+    pub language: Language,
+    /// Canais de notificação remota (Telegram, Discord).
+    #[serde(default)]
+    pub remote: RemoteSettings,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             close_to_tray: true,
+            autostart: true,
             tray_hint_shown: false,
+            language: Language::En,
+            remote: RemoteSettings::default(),
         }
     }
 }
@@ -378,137 +393,23 @@ impl Filter {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, tr: &Tr) -> &'static str {
         match self {
-            Filter::All => "Todos",
-            Filter::Due => "Vencidos",
-            Filter::Active => "Ativos",
-            Filter::Paused => "Pausados",
+            Filter::All => tr.filter_all,
+            Filter::Due => tr.filter_due,
+            Filter::Active => tr.filter_active,
+            Filter::Paused => tr.filter_paused,
         }
     }
-}
 
-fn plural(n: u32, singular: &str, plural: &str) -> String {
-    if n == 1 {
-        format!("{n} {singular}")
-    } else {
-        format!("{n} {plural}")
-    }
-}
-
-/// "15 minutos", "1 hora e 30 minutos" etc.
-pub fn humanize_minutes(total_minutes: u32) -> String {
-    let minutes = total_minutes.max(1);
-    let hours = minutes / 60;
-    let mins = minutes % 60;
-    match (hours, mins) {
-        (0, m) => plural(m, "minuto", "minutos"),
-        (h, 0) => plural(h, "hora", "horas"),
-        (h, m) => format!(
-            "{} e {}",
-            plural(h, "hora", "horas"),
-            plural(m, "minuto", "minutos")
-        ),
-    }
-}
-
-/// Diferença legível entre duas datas (`to` deve ser posterior a `from`).
-/// Ex.: "5 meses e 12 dias", "3 dias e 4 horas", "2 horas e 15 minutos".
-pub fn humanize_span(from: DateTime<Utc>, to: DateTime<Utc>) -> String {
-    let diff = to - from;
-    if diff.num_minutes() < 1 {
-        return "menos de 1 minuto".to_string();
-    }
-
-    let mut months = 0u32;
-    if diff.num_days() >= 28 {
-        let mut guess = ((diff.num_days() / 30) as u32).saturating_add(1).min(1200);
-        while guess > 0 {
-            match from.checked_add_months(Months::new(guess)) {
-                Some(candidate) if candidate <= to => break,
-                _ => guess -= 1,
-            }
+    pub fn title(self, tr: &Tr) -> &'static str {
+        match self {
+            Filter::All => tr.filter_title_all,
+            Filter::Due => tr.filter_title_due,
+            Filter::Active => tr.filter_title_active,
+            Filter::Paused => tr.filter_title_paused,
         }
-        months = guess;
     }
-
-    let after_months = from.checked_add_months(Months::new(months)).unwrap_or(from);
-    let rem = to - after_months;
-    let days = rem.num_days();
-    let hours = rem.num_hours() - days * 24;
-    let minutes = rem.num_minutes() - rem.num_hours() * 60;
-
-    if months > 0 {
-        if days > 0 {
-            format!(
-                "{} e {}",
-                plural(months, "mês", "meses"),
-                plural(days as u32, "dia", "dias")
-            )
-        } else {
-            plural(months, "mês", "meses")
-        }
-    } else if days > 0 {
-        if hours > 0 {
-            format!(
-                "{} e {}",
-                plural(days as u32, "dia", "dias"),
-                plural(hours as u32, "hora", "horas")
-            )
-        } else {
-            plural(days as u32, "dia", "dias")
-        }
-    } else if hours > 0 {
-        if minutes > 0 {
-            format!(
-                "{} e {}",
-                plural(hours as u32, "hora", "horas"),
-                plural(minutes as u32, "minuto", "minutos")
-            )
-        } else {
-            plural(hours as u32, "hora", "horas")
-        }
-    } else {
-        plural(minutes.max(1) as u32, "minuto", "minutos")
-    }
-}
-
-/// Versão compacta para o pill de status: "Em 5 meses", "Em 12 dias".
-pub fn compact_span(from: DateTime<Utc>, to: DateTime<Utc>) -> String {
-    let diff = to - from;
-    let days = diff.num_days();
-    if days >= 28 {
-        let mut guess = ((days / 30) as u32).saturating_add(1).min(1200);
-        while guess > 1 {
-            match from.checked_add_months(Months::new(guess)) {
-                Some(candidate) if candidate <= to => break,
-                _ => guess -= 1,
-            }
-        }
-        if guess <= 1 && days < 45 {
-            return plural(days as u32, "dia", "dias");
-        }
-        return plural(guess, "mês", "meses");
-    }
-    if days >= 1 {
-        return plural(days as u32, "dia", "dias");
-    }
-    let hours = diff.num_hours();
-    if hours >= 1 {
-        plural(hours as u32, "hora", "horas")
-    } else {
-        "poucos minutos".to_string()
-    }
-}
-
-/// Formata uma data no fuso local: "15/06/2027 às 14:30".
-pub fn format_local(dt: DateTime<Utc>, fmt: &str) -> String {
-    dt.with_timezone(&chrono::Local).format(fmt).to_string()
-}
-
-/// Data e hora local por extenso curto.
-pub fn format_local_full(dt: DateTime<Utc>) -> String {
-    format_local(dt, "%d/%m/%Y às %H:%M")
 }
 
 #[cfg(test)]
@@ -572,19 +473,56 @@ mod tests {
     #[test]
     fn humanize_spans() {
         let a = dt(2026, 1, 15, 10, 0);
-        assert_eq!(humanize_span(a, dt(2026, 7, 15, 10, 0)), "6 meses");
+        let tr = Language::PtBr.tr();
+        assert_eq!(tr.humanize_span(a, dt(2026, 7, 15, 10, 0)), "6 meses");
         assert_eq!(
-            humanize_span(a, dt(2026, 6, 27, 10, 0)),
+            tr.humanize_span(a, dt(2026, 6, 27, 10, 0)),
             "5 meses e 12 dias"
         );
-        assert_eq!(humanize_span(a, dt(2026, 1, 18, 14, 0)), "3 dias e 4 horas");
         assert_eq!(
-            humanize_span(a, dt(2026, 1, 15, 12, 15)),
+            tr.humanize_span(a, dt(2026, 1, 18, 14, 0)),
+            "3 dias e 4 horas"
+        );
+        assert_eq!(
+            tr.humanize_span(a, dt(2026, 1, 15, 12, 15)),
             "2 horas e 15 minutos"
         );
         assert_eq!(
-            humanize_span(a, dt(2026, 1, 15, 10, 0)),
+            tr.humanize_span(a, dt(2026, 1, 15, 10, 0)),
             "menos de 1 minuto"
+        );
+    }
+
+    #[test]
+    fn settings_default_to_autostart_background_and_english() {
+        let settings = Settings::default();
+        assert!(settings.autostart);
+        assert!(settings.close_to_tray);
+        assert_eq!(settings.language, Language::En);
+        assert!(!settings.remote.telegram.enabled);
+        assert!(!settings.remote.discord.enabled);
+
+        // Arquivo antigo, sem os campos novos, recebe os padrões.
+        let old: Store = serde_json::from_str(r#"{"version":1,"reminders":[]}"#).unwrap();
+        assert!(old.settings.autostart);
+        assert!(old.settings.close_to_tray);
+        assert_eq!(old.settings.language, Language::En);
+    }
+
+    #[test]
+    fn reminder_phrases_follow_language() {
+        let base = dt(2026, 1, 1, 0, 0);
+        let reminder = Reminder::new("Backup", "", "", 1, IntervalUnit::Days, 15, 3, base);
+        let en = Language::En.tr();
+        assert_eq!(reminder.interval_phrase(en), "every 1 day");
+        assert_eq!(
+            reminder.repeat_phrase(en).as_deref(),
+            Some("repeats 3 more times every 15 minutes")
+        );
+        let es = Language::Es.tr();
+        assert_eq!(
+            reminder.repeat_phrase(es).as_deref(),
+            Some("se repite 3 veces más cada 15 minutos")
         );
     }
 

@@ -7,9 +7,11 @@
 
 mod app;
 mod autostart;
+mod i18n;
 mod instance;
 mod model;
 mod notify;
+mod remote;
 mod storage;
 mod theme;
 mod tray;

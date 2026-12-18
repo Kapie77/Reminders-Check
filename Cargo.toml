@@ -1,9 +1,9 @@
 [package]
 name = "reminders-check"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 rust-version = "1.92"
-description = "Reminders Check - lembretes recorrentes que se renovam a cada conferência"
+description = "Reminders Check - recurring reminders that renew with every check-in"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Kapie77/Reminders-Check"
 authors = ["Kapie77"]
@@ -33,6 +33,7 @@ directories = "6"
 auto-launch = "0.6"
 open = "5"
 image = { version = "0.25", default-features = false, features = ["png"] }
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 notify-rust = "4"

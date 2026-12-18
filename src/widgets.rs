@@ -451,7 +451,7 @@ pub fn progress_bar(ui: &mut Ui, fraction: f32, color: Color32, height: f32) {
 // Controles de formulário
 // ---------------------------------------------------------------------------
 
-pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
+pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let size = vec2(46.0, 26.0);
     let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
     if response.clicked() {
@@ -469,14 +469,8 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     let x = rect.left() + pad + r + (rect.width() - 2.0 * pad - 2.0 * r) * t;
     painter.circle_filled(pos2(x, rect.center().y), r, theme::WHITE);
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    let enabled = *on;
-    response.widget_info(|| {
-        WidgetInfo::labeled(
-            Role::CheckBox,
-            true,
-            if enabled { "Ligado" } else { "Desligado" },
-        )
-    });
+    let owned = label.to_string();
+    response.widget_info(|| WidgetInfo::labeled(Role::CheckBox, *on, owned.clone()));
     response
 }
 
@@ -494,6 +488,19 @@ pub fn text_input(ui: &mut Ui, value: &mut String, hint: &str) -> Response {
             .hint_text(RichText::new(hint).color(theme::FAINT))
             .font(theme::regular(14.0))
             .text_color(theme::TEXT)
+            .desired_width(f32::INFINITY)
+            .frame(input_frame()),
+    )
+}
+
+/// Campo de texto para credenciais (exibe os caracteres mascarados).
+pub fn secret_input(ui: &mut Ui, value: &mut String, hint: &str) -> Response {
+    ui.add(
+        egui::TextEdit::singleline(value)
+            .hint_text(RichText::new(hint).color(theme::FAINT))
+            .font(theme::regular(13.5))
+            .text_color(theme::TEXT)
+            .password(true)
             .desired_width(f32::INFINITY)
             .frame(input_frame()),
     )

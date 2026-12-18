@@ -1,56 +1,106 @@
 # Reminders Check
 
-**Lembretes recorrentes que se renovam a cada conferência.**
+**Recurring reminders that renew with every check-in.**
 
-Anote tarefas que precisam ser feitas de tempos em tempos — como *entrar na conta de e-mail a cada 6 meses* ou *fazer backup do PC todo mês*. Quando o prazo chega, o Reminders Check avisa com uma notificação do sistema. Depois de fazer, clique em **Conferido**: a contagem recomeça a partir de agora.
+Write down tasks that need to be done from time to time — like *signing in to your email account every 6 months* or *backing up your PC every month*. When the due date arrives, Reminders Check alerts you with a system notification (and, optionally, Telegram or Discord). Once you are done, click **Done** and the count starts over from now.
 
-Aplicativo desktop nativo em Rust, leve, com tema escuro, interface em português e dados 100% locais.
+A lightweight native desktop app built with Rust, with a dark theme, English by default (plus Portuguese and Spanish), and your data kept 100% local.
 
-![Janela principal do Reminders Check](docs/screenshot-main.png)
+![Reminders Check main window](docs/screenshot-main.png)
 
-## Funcionalidades
+## Features
 
-- **Lembretes recorrentes** com intervalo em dias, semanas, meses ou anos.
-- **Conferido reinicia o ciclo** a partir do momento do clique e mostra quando será o próximo aviso.
-- **Avisos repetidos até você conferir**: defina de quanto em quanto tempo o aviso se repete e quantas vezes (ex.: a cada 15 minutos, mais 3 vezes).
-- **Notificações nativas**: no Windows, um toast com os botões **Conferido** e **Abrir** — dá para marcar o lembrete como resolvido direto na notificação, sem abrir a janela.
-- **Segundo plano e bandeja do sistema**: ao fechar a janela, o app continua rodando na bandeja para avisar dos lembretes (configurável). O menu da bandeja tem *Abrir*, *Novo lembrete* e *Sair*, e um clique esquerdo no ícone traz a janela de volta.
-- **Iniciar com o computador**: abre minimizado na bandeja junto com o sistema.
-- **Instância única**: abrir o executável de novo traz a janela da instância que já está rodando; nunca ficam duas bandejas abertas.
-- **Backup em JSON**: exporte e importe seus lembretes para levar para outro computador ou recuperar depois de formatar. Na importação, escolha **mesclar** (adiciona só os novos, sem duplicar) ou **substituir**.
-- **Organização**: busca, filtros *Todos / Vencidos / Ativos / Pausados*, pausar e retomar, editar, excluir com confirmação, link clicável, barra de progresso do ciclo e contagem regressiva.
-- **Dados locais**: tudo fica salvo no seu computador; nada é enviado para a internet.
+- **Recurring reminders** with intervals in days, weeks, months or years.
+- **Done restarts the cycle** from the moment you click it and shows when the next alert will be.
+- **Repeated alerts until you check it**: choose how often the alert repeats and how many times (e.g. every 15 minutes, 3 more times).
+- **Native notifications**: on Windows, a toast with **Done** and **Open** buttons — you can mark the reminder as resolved right from the notification without opening the window.
+- **Remote notifications**: receive due alerts on your phone or another device through **Telegram** (Bot API) or **Discord** (webhook). Messages are sent automatically in the background, only when a reminder fires, respecting the repeat schedule.
+- **Languages**: English is the default interface language; you can switch to **Português (Brasil)** or **Español** in Settings at any time. The app, tray menu, notifications, dialogs, toasts and date formats update immediately.
+- **Background and system tray by default**: when you close the window, the app stays running in the tray to alert you about reminders. The tray menu has *Open*, *New reminder* and *Quit*, and left-clicking the icon brings the window back.
+- **Start with the computer by default**: the app launches minimized in the tray together with the system. On every launch, the autostart entry is re-synced with the current executable path.
+- **Single instance**: opening the executable again brings the window of the instance that is already running to the front; there are never two tray icons.
+- **JSON backup**: export and import your reminders to move them to another computer or recover them after formatting. When importing, choose **merge** (adds only new ones, without duplicates) or **replace**.
+- **Organization**: search, *All / Overdue / Active / Paused* filters, pause and resume, edit, delete with confirmation, clickable link, cycle progress bar and countdown.
+- **Local data**: everything is stored on your computer. The only outbound traffic is to Telegram/Discord, and only if you enable those channels.
 
-## Capturas de tela
+## Screenshots
 
-| Lista de lembretes | Novo lembrete |
+| Reminder list | New reminder |
 | --- | --- |
-| ![Lista de lembretes](docs/screenshot-main.png) | ![Novo lembrete](docs/screenshot-editor.png) |
-| **Configurações** | **Notificação do Windows** |
-| ![Configurações](docs/screenshot-settings.png) | ![Notificação do Windows](docs/screenshot-notification.png) |
+| ![Reminder list](docs/screenshot-main.png) | ![New reminder](docs/screenshot-editor.png) |
+| **Settings** | **Windows notification** |
+| ![Settings](docs/screenshot-settings.png) | ![Windows notification](docs/screenshot-notification.png) |
 
-## Como funciona
+### Remote notifications
 
-- **Ciclo**: cada lembrete guarda uma *âncora* (o momento da última conferência ou da criação) e um intervalo. O próximo vencimento é a âncora + intervalo. A barra de progresso mostra quanto do ciclo já passou.
-- **Conferido**: ao clicar em **Conferido** (no cartão, no aviso dentro do app ou no botão da notificação do Windows), a âncora vira "agora", o contador de avisos do ciclo é zerado e a contagem regressiva começa de novo.
-- **Avisos repetidos**: se o lembrete vencer e você ainda não tiver conferido, o app repete o aviso conforme o intervalo e o limite de repetições escolhidos. Ao atingir o limite, o lembrete continua marcado como **Vencido** até você conferir.
-- **Pausar**: um lembrete pausado não dispara avisos nem aparece em *Vencidos*; a contagem continua de onde parou quando ele é retomado.
+![Remote notifications settings](docs/screenshot-remote.png)
 
-## Baixar e executar
+## How it works
 
-Os executáveis de cada versão podem ser baixados na aba **Actions** (artefatos `reminders-check-windows`, `reminders-check-linux` e `reminders-check-macos` gerados pelo workflow de build) ou compilados a partir do código-fonte.
+- **Cycle**: each reminder stores an *anchor* (the moment of the last check-in or creation) and an interval. The next due date is anchor + interval. The progress bar shows how much of the cycle has elapsed.
+- **Done**: clicking **Done** (on the card, in the in-app toast or on the Windows notification button) sets the anchor to "now", resets the alert counter for the cycle and restarts the countdown.
+- **Repeated alerts**: if a reminder becomes due and you have not checked it yet, the app repeats the alert according to the interval and repeat limit you chose. Once the limit is reached, the reminder stays marked as **Overdue** until you check it.
+- **Pause**: a paused reminder does not fire alerts and does not appear under *Overdue*; the countdown continues from where it stopped when you resume it.
+
+## Language
+
+English is the default. Open **Settings → Interface language** to choose:
+
+- English
+- Português (Brasil)
+- Español
+
+The change applies immediately to the whole interface, tray menu, toasts, Windows notification buttons and file dialogs. Dates and times follow the selected language too:
+
+| Language | Example |
+| --- | --- |
+| English | `Dec 17, 2026 at 2:30 PM` |
+| Português (Brasil) | `17/12/2026 às 14:30` |
+| Español | `17/12/2026 a las 14:30` |
+
+## Remote notifications
+
+Reminders Check can send an alert message whenever a reminder fires (the first alert and each repeat) to one or both channels below. Sending happens in a background thread, so the interface never blocks.
+
+> **Note:** remote notifications are alert-only (one-way). Marking a reminder as done still happens in the app or in the system notification. WhatsApp is not included in this version yet.
+
+### Telegram
+
+1. Open Telegram and start a chat with [@BotFather](https://t.me/BotFather).
+2. Send `/newbot`, choose a name and username, and copy the **bot token** it returns.
+3. Send any message to your new bot (or add it to a group) so it is allowed to message you.
+4. Find your **Chat ID**: you can use a helper bot such as `@userinfobot` or call `https://api.telegram.org/bot<TOKEN>/getUpdates` after messaging your bot and look for `"chat":{"id":...}`.
+5. In Reminders Check, open **Settings → Remote notifications → Telegram**, enable it, paste the **bot token** and **Chat ID**, and click **Send test**.
+
+### Discord
+
+1. In Discord, open the channel settings → **Integrations** → **Webhooks** → **New Webhook**.
+2. Give it a name, choose the channel and copy the **Webhook URL** (it looks like `https://discord.com/api/webhooks/...`).
+3. In Reminders Check, open **Settings → Remote notifications → Discord**, enable it, paste the **Webhook URL**, and click **Send test**.
+
+Only `https://` webhook URLs hosted on Discord domains (`discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com`) are accepted. Messages are truncated to fit Discord's 2000-character limit and mentions are disabled.
+
+### Credentials and privacy
+
+- Bot tokens, chat IDs and webhook URLs are stored locally in `reminders.json` on your computer.
+- Credentials are **not included in exported backups**.
+- Error messages shown in the interface never include tokens or webhook URLs.
+
+## Download and run
+
+Prebuilt executables for each release can be downloaded from the **Actions** tab (artifacts `reminders-check-windows`, `reminders-check-linux` and `reminders-check-macos` produced by the build workflow) or built from source.
 
 ### Windows
 
-Requer Windows 10 ou 11. O executável é `reminders-check.exe` e não precisa de instalação — coloque-o em qualquer pasta e execute. O ícone, os metadados e os recursos do Windows são embutidos no próprio `.exe`.
+Requires Windows 10 or 11. The executable is `reminders-check.exe` and needs no installation — put it in any folder and run it. The icon, metadata and Windows resources are embedded in the `.exe`.
 
-- As notificações usam o AppUserModelID `Kapie77.RemindersCheck` e o protocolo `reminders-check://`, registrados automaticamente em `HKCU\Software\Classes` na primeira execução (não pede privilégios de administrador).
-- O botão **Conferido** do toast ativa `reminders-check://check/<id>`; o **Abrir** ativa `reminders-check://open`. Se o app estiver fechado, o Windows o inicia e a ação é aplicada assim que ele abre.
-- Se você mover o executável para outra pasta, execute-o uma vez para atualizar o registro do protocolo.
+- Notifications use the AppUserModelID `Kapie77.RemindersCheck` and the `reminders-check://` protocol, registered automatically under `HKCU\Software\Classes` on first run (no administrator privileges required).
+- The toast **Done** button triggers `reminders-check://check/<id>`; **Open** triggers `reminders-check://open`. If the app is closed, Windows starts it and the action is applied as soon as it opens.
+- If you move the executable to another folder, run it once to update the protocol registration and the autostart path.
 
 ### Linux
 
-Requer Rust 1.92 ou mais recente e as bibliotecas de desenvolvimento gráfico (exemplo para Ubuntu/Debian):
+Requires Rust 1.92 or newer and the graphical development libraries (example for Ubuntu/Debian):
 
 ```bash
 sudo apt-get install -y build-essential pkg-config libx11-dev libxcb1-dev \
@@ -61,23 +111,23 @@ cargo build --release
 ./target/release/reminders-check
 ```
 
-- A bandeja usa o backend **KSNI (StatusNotifierItem)** — funciona em KDE Plasma, GNOME com extensão de AppIndicator, Xfce, Cinnamon, entre outros. Se não houver bandeja disponível, o app abre com a janela visível normalmente.
-- As notificações usam o serviço de notificações do ambiente desktop via D-Bus (`notify-rust`).
+- The tray uses the **KSNI (StatusNotifierItem)** backend — works on KDE Plasma, GNOME with the AppIndicator extension, Xfce, Cinnamon and others. If no tray is available, the app opens with the window visible as usual.
+- Notifications use the desktop environment's notification service via D-Bus (`notify-rust`).
 
 ### macOS
 
-Requer as ferramentas de linha de comando do Xcode (`xcode-select --install`):
+Requires the Xcode command line tools (`xcode-select --install`):
 
 ```bash
 cargo build --release
 ./target/release/reminders-check
 ```
 
-- O ícone fica na barra de menus; as notificações usam a Central de Notificações via `osascript`; o início automático usa um LaunchAgent.
+- The icon sits in the menu bar; notifications use Notification Center via `osascript`; autostart uses a LaunchAgent.
 
-### Compilando no Windows
+### Building on Windows
 
-Requer Rust 1.92+ com o toolchain MSVC (Visual Studio Build Tools com *Desenvolvimento para desktop com C++* e Windows SDK).
+Requires Rust 1.92+ with the MSVC toolchain (Visual Studio Build Tools with *Desktop development with C++* and the Windows SDK).
 
 ```powershell
 git clone https://github.com/Kapie77/Reminders-Check.git
@@ -86,35 +136,35 @@ cargo build --release
 .\target\release\reminders-check.exe
 ```
 
-O workflow em `.github/workflows/build.yml` compila e testa automaticamente nas três plataformas a cada push.
+The workflow in `.github/workflows/build.yml` tests and builds automatically on all three platforms on every push.
 
-## Uso
+## Usage
 
-### Bandeja e segundo plano
+### Tray and background
 
-- Fechar a janela pelo **X** esconde o app na bandeja (pode ser desligado em **Configurações → Continuar em segundo plano ao fechar**). Na primeira vez, uma notificação explica que ele continua rodando.
-- Para encerrar de verdade, clique com o botão direito no ícone da bandeja e escolha **Sair**.
-- Para reabrir, clique no ícone ou simplesmente execute o app de novo: a instância em segundo plano traz a janela para frente.
-- Com **Iniciar com o computador** ligado, o app é iniciado com o argumento `--minimized` e já começa escondido na bandeja. Se mover o executável de pasta, ative a opção novamente para atualizar o caminho.
+- Closing the window with the **X** hides the app in the tray (can be turned off in **Settings → Keep running in the background when closed**). The first time, a notification explains that it keeps running.
+- To exit for real, right-click the tray icon and choose **Quit**.
+- To reopen, click the icon or simply run the app again: the background instance brings the window to the front.
+- With **Start with the computer** enabled (the default), the app is launched with the `--minimized` argument and starts hidden in the tray. On every launch the autostart entry is re-synced with the executable's current path, so moving the app does not break it.
 
-### Iniciar automaticamente com o sistema
+### Automatic startup
 
-Ativado em **Configurações → Iniciar com o computador**:
+Enabled by default in **Settings → Start with the computer**:
 
-| Sistema | Mecanismo |
+| System | Mechanism |
 | --- | --- |
-| Windows | Valor `Reminders Check` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` com `--minimized` |
-| Linux | Arquivo `.desktop` em `~/.config/autostart` (XDG Autostart) |
-| macOS | LaunchAgent em `~/Library/LaunchAgents` |
+| Windows | `Reminders Check` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--minimized` |
+| Linux | `.desktop` file in `~/.config/autostart` (XDG Autostart) |
+| macOS | LaunchAgent in `~/Library/LaunchAgents` |
 
-### Backup e restauração
+### Backup and restore
 
-Em **Exportar backup**, o app sugere um nome como `reminders-check-backup-2026-12-17.json` e grava todos os lembretes em JSON legível. Em **Importar backup**, escolha o arquivo e como aplicar:
+In **Export backup**, the app suggests a name such as `reminders-check-backup-2026-12-17.json` and writes all reminders as readable JSON. In **Import backup**, pick the file and choose how to apply it:
 
-- **Mesclar com os atuais**: adiciona apenas os lembretes que ainda não existem na sua lista (comparando pelo identificador) e informa quantos são novos.
-- **Substituir todos os lembretes**: apaga a lista atual e usa somente o conteúdo do backup.
+- **Merge with current**: adds only reminders that are not yet in your list (compared by identifier) and reports how many are new.
+- **Replace all reminders**: deletes the current list and uses only the backup content.
 
-O formato do backup é:
+The backup format is:
 
 ```json
 {
@@ -125,50 +175,56 @@ O formato do backup é:
 }
 ```
 
-A importação também aceita um arquivo de dados do app ou uma lista simples de lembretes.
+Import also accepts an app data file or a plain list of reminders. Settings and remote notification credentials are not part of backups.
 
-### Onde ficam os dados
+### Where the data is stored
 
-| Sistema | Arquivo |
+| System | File |
 | --- | --- |
 | Windows | `%APPDATA%\Kapie77\RemindersCheck\data\reminders.json` |
-| Linux | `~/.local/share/reminderscheck/reminders.json` (ou `$XDG_DATA_HOME/reminderscheck/reminders.json`) |
+| Linux | `~/.local/share/reminderscheck/reminders.json` (or `$XDG_DATA_HOME/reminderscheck/reminders.json`) |
 | macOS | `~/Library/Application Support/com.Kapie77.RemindersCheck/reminders.json` |
 
-O arquivo é gravado de forma atômica. Se estiver corrompido, ele é preservado como `reminders.corrompido-AAAAMMDD-HHMMSS.json` e o app inicia avisando, sem perder o arquivo original.
+The file is written atomically. If it is corrupted, it is preserved as `reminders.corrupted-YYYYMMDD-HHMMSS.json` and the app starts with a warning, without losing the original file.
 
-## Estrutura do projeto
+## Project structure
 
 ```
 src/
-  main.rs      ponto de entrada, argumentos (--minimized), instância única
-  app.rs       interface egui, lógica de avisos, modais, backup
-  model.rs     modelo de dados (lembrete, intervalo, ciclo, notificações)
-  storage.rs   persistência local, exportação e importação de backups
-  notify.rs    notificações nativas por sistema operacional
-  tray.rs      ícone e menu da bandeja do sistema
-  instance.rs  instância única e ativação pelo protocolo reminders-check://
-  autostart.rs início automático com o sistema
-  theme.rs     paleta, fontes (Inter) e estilo visual
-  widgets.rs   componentes de interface desenhados sob medida
+  main.rs      entry point, arguments (--minimized), single instance
+  app.rs       egui interface, alert logic, modals, backups, settings UI
+  model.rs     data model (reminder, interval, cycle, notifications, settings)
+  storage.rs   local persistence, backup export and import
+  i18n.rs      translations (English, Português do Brasil, Español)
+  remote.rs    Telegram and Discord notification senders
+  notify.rs    native notifications per operating system
+  tray.rs      system tray icon and menu
+  instance.rs  single instance and activation via reminders-check:// protocol
+  autostart.rs automatic startup with the system
+  theme.rs     palette, fonts (Inter) and visual style
+  widgets.rs   custom-drawn interface components
 assets/
-  icon.png, icon.ico, fonts/ (Inter, licença SIL OFL em fonts/OFL.txt)
-docs/          capturas de tela usadas neste README
-build.rs       ícone e metadados do executável no Windows
+  icon.png, icon.ico, fonts/ (Inter, SIL OFL license in fonts/OFL.txt)
+docs/          screenshots used in this README
+build.rs       Windows executable icon and metadata
 ```
 
-## Testes
+## Tests
 
 ```bash
 cargo test
 ```
 
-Os testes cobrem o cálculo de ciclos e meses (inclusive fim de mês), repetição de avisos até o limite, reset do ciclo ao conferir, serialização dos dados, gravação/leitura em disco, backup corrompido, exportação/importação e o protocolo de ativação.
+The tests cover cycle and month calculations (including end of month), repeated alerts up to the limit, cycle reset on check-in, data serialization, disk save/load, corrupted file backup, backup export/import, the activation protocol, localization (dates, plurals, phrases), settings defaults and the Telegram/Discord request payloads and error handling (against a local mock HTTP server).
 
-## Licença
+## License
 
 Copyright (C) 2026 Kapie77.
 
-Este projeto é software livre distribuído sob a **GNU General Public License v3.0 ou posterior** (`GPL-3.0-or-later`). Veja [LICENSE](LICENSE) para o texto completo.
+This project is free software distributed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for the full text.
 
-A fonte [Inter](https://rsms.me/inter/), incluída em `assets/fonts/`, é licenciada sob a SIL Open Font License 1.1 (veja `assets/fonts/OFL.txt`).
+The [Inter](https://rsms.me/inter/) font, included in `assets/fonts/`, is licensed under the SIL Open Font License 1.1 (see `assets/fonts/OFL.txt`).
+
+---
+
+[Leia esta documentação em português](README.pt.md)

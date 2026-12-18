@@ -10,6 +10,8 @@ use egui::Context;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use crate::i18n::Tr;
+
 /// Comandos disparados pelo ícone da bandeja.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
@@ -32,7 +34,7 @@ impl TrayHandle {
 
 /// Cria o ícone da bandeja e registra os manipuladores de eventos.
 /// Retorna `None` se o ambiente não suportar bandeja (ex.: Linux sem StatusNotifier).
-pub fn setup(ctx: &Context, icon_png: &[u8]) -> Option<TrayHandle> {
+pub fn setup(ctx: &Context, icon_png: &[u8], tr: &Tr) -> Option<TrayHandle> {
     let (tx, rx) = channel::<TrayCommand>();
 
     let icon_tx = tx.clone();
@@ -64,10 +66,10 @@ pub fn setup(ctx: &Context, icon_png: &[u8]) -> Option<TrayHandle> {
         }
     })));
 
-    let open_item = MenuItem::with_id("tray-open", "Abrir Reminders Check", true, None);
-    let new_item = MenuItem::with_id("tray-new", "Novo lembrete", true, None);
+    let open_item = MenuItem::with_id("tray-open", tr.tray_open, true, None);
+    let new_item = MenuItem::with_id("tray-new", tr.tray_new, true, None);
     let separator = PredefinedMenuItem::separator();
-    let quit_item = MenuItem::with_id("tray-quit", "Sair", true, None);
+    let quit_item = MenuItem::with_id("tray-quit", tr.tray_quit, true, None);
 
     let menu = Menu::new();
     menu.append(&open_item).ok()?;

@@ -1,0 +1,1218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kapie77
+//
+// Reminders Check - internacionalização (English, Português do Brasil, Español).
+
+use chrono::{DateTime, Datelike, Local, Months, NaiveDateTime, Timelike, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::model::IntervalUnit;
+
+/// Idiomas suportados pela interface. Inglês é o padrão.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    #[default]
+    En,
+    PtBr,
+    Es,
+}
+
+impl Language {
+    pub const ALL: [Language; 3] = [Language::En, Language::PtBr, Language::Es];
+
+    /// Tabela de textos do idioma.
+    pub fn tr(self) -> &'static Tr {
+        match self {
+            Language::En => &EN,
+            Language::PtBr => &PT,
+            Language::Es => &ES,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum TimeUnit {
+    Minute,
+    Hour,
+    Day,
+    Month,
+}
+
+/// Define a estrutura `Tr` e as três tabelas de tradução a partir de uma única
+/// lista de campos (inglês, português, espanhol), garantindo que nenhum texto
+/// fique faltando em algum idioma.
+macro_rules! define_tr {
+    ($( $field:ident : $en:expr, $pt:expr, $es:expr; )*) => {
+        pub struct Tr {
+            pub lang: Language,
+            $(pub $field: &'static str,)*
+        }
+
+        static EN: Tr = Tr { lang: Language::En, $($field: $en,)* };
+        static PT: Tr = Tr { lang: Language::PtBr, $($field: $pt,)* };
+        static ES: Tr = Tr { lang: Language::Es, $($field: $es,)* };
+    };
+}
+
+impl Tr {
+    // ----- Pluralização e unidades de tempo --------------------------------
+
+    fn unit_word(&self, unit: TimeUnit, n: u32) -> &'static str {
+        let one = n == 1;
+        match (self.lang, unit, one) {
+            (Language::En, TimeUnit::Minute, true) => "minute",
+            (Language::En, TimeUnit::Minute, false) => "minutes",
+            (Language::En, TimeUnit::Hour, true) => "hour",
+            (Language::En, TimeUnit::Hour, false) => "hours",
+            (Language::En, TimeUnit::Day, true) => "day",
+            (Language::En, TimeUnit::Day, false) => "days",
+            (Language::En, TimeUnit::Month, true) => "month",
+            (Language::En, TimeUnit::Month, false) => "months",
+            (Language::PtBr, TimeUnit::Minute, true) => "minuto",
+            (Language::PtBr, TimeUnit::Minute, false) => "minutos",
+            (Language::PtBr, TimeUnit::Hour, true) => "hora",
+            (Language::PtBr, TimeUnit::Hour, false) => "horas",
+            (Language::PtBr, TimeUnit::Day, true) => "dia",
+            (Language::PtBr, TimeUnit::Day, false) => "dias",
+            (Language::PtBr, TimeUnit::Month, true) => "mês",
+            (Language::PtBr, TimeUnit::Month, false) => "meses",
+            (Language::Es, TimeUnit::Minute, true) => "minuto",
+            (Language::Es, TimeUnit::Minute, false) => "minutos",
+            (Language::Es, TimeUnit::Hour, true) => "hora",
+            (Language::Es, TimeUnit::Hour, false) => "horas",
+            (Language::Es, TimeUnit::Day, true) => "día",
+            (Language::Es, TimeUnit::Day, false) => "días",
+            (Language::Es, TimeUnit::Month, true) => "mes",
+            (Language::Es, TimeUnit::Month, false) => "meses",
+        }
+    }
+
+    fn plural(&self, n: u32, unit: TimeUnit) -> String {
+        format!("{n} {}", self.unit_word(unit, n))
+    }
+
+    pub fn interval_word(&self, unit: IntervalUnit, n: u32) -> &'static str {
+        let one = n == 1;
+        match (self.lang, unit, one) {
+            (Language::En, IntervalUnit::Days, true) => "day",
+            (Language::En, IntervalUnit::Days, false) => "days",
+            (Language::En, IntervalUnit::Weeks, true) => "week",
+            (Language::En, IntervalUnit::Weeks, false) => "weeks",
+            (Language::En, IntervalUnit::Months, true) => "month",
+            (Language::En, IntervalUnit::Months, false) => "months",
+            (Language::En, IntervalUnit::Years, true) => "year",
+            (Language::En, IntervalUnit::Years, false) => "years",
+            (Language::PtBr, IntervalUnit::Days, true) => "dia",
+            (Language::PtBr, IntervalUnit::Days, false) => "dias",
+            (Language::PtBr, IntervalUnit::Weeks, true) => "semana",
+            (Language::PtBr, IntervalUnit::Weeks, false) => "semanas",
+            (Language::PtBr, IntervalUnit::Months, true) => "mês",
+            (Language::PtBr, IntervalUnit::Months, false) => "meses",
+            (Language::PtBr, IntervalUnit::Years, true) => "ano",
+            (Language::PtBr, IntervalUnit::Years, false) => "anos",
+            (Language::Es, IntervalUnit::Days, true) => "día",
+            (Language::Es, IntervalUnit::Days, false) => "días",
+            (Language::Es, IntervalUnit::Weeks, true) => "semana",
+            (Language::Es, IntervalUnit::Weeks, false) => "semanas",
+            (Language::Es, IntervalUnit::Months, true) => "mes",
+            (Language::Es, IntervalUnit::Months, false) => "meses",
+            (Language::Es, IntervalUnit::Years, true) => "año",
+            (Language::Es, IntervalUnit::Years, false) => "años",
+        }
+    }
+
+    pub fn interval_button(&self, unit: IntervalUnit) -> &'static str {
+        match (self.lang, unit) {
+            (Language::En, IntervalUnit::Days) => "Days",
+            (Language::En, IntervalUnit::Weeks) => "Weeks",
+            (Language::En, IntervalUnit::Months) => "Months",
+            (Language::En, IntervalUnit::Years) => "Years",
+            (Language::PtBr, IntervalUnit::Days) => "Dias",
+            (Language::PtBr, IntervalUnit::Weeks) => "Semanas",
+            (Language::PtBr, IntervalUnit::Months) => "Meses",
+            (Language::PtBr, IntervalUnit::Years) => "Anos",
+            (Language::Es, IntervalUnit::Days) => "Días",
+            (Language::Es, IntervalUnit::Weeks) => "Semanas",
+            (Language::Es, IntervalUnit::Months) => "Meses",
+            (Language::Es, IntervalUnit::Years) => "Años",
+        }
+    }
+
+    pub fn interval_phrase(&self, n: u32, unit: IntervalUnit) -> String {
+        let n = n.max(1);
+        format!("{} {n} {}", self.every_prefix, self.interval_word(unit, n))
+    }
+
+    // ----- Tempo relativo ---------------------------------------------------
+
+    pub fn humanize_minutes(&self, total_minutes: u32) -> String {
+        let minutes = total_minutes.max(1);
+        let hours = minutes / 60;
+        let mins = minutes % 60;
+        match (hours, mins) {
+            (0, m) => self.plural(m, TimeUnit::Minute),
+            (h, 0) => self.plural(h, TimeUnit::Hour),
+            (h, m) => format!(
+                "{} {} {}",
+                self.plural(h, TimeUnit::Hour),
+                self.and_word,
+                self.plural(m, TimeUnit::Minute)
+            ),
+        }
+    }
+
+    /// Diferença legível entre duas datas (`to` deve ser posterior a `from`).
+    /// Ex.: "5 months and 12 days", "3 days and 4 hours".
+    pub fn humanize_span(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> String {
+        let diff = to - from;
+        if diff.num_minutes() < 1 {
+            return self.less_than_minute.to_string();
+        }
+
+        let mut months = 0u32;
+        if diff.num_days() >= 28 {
+            let mut guess = ((diff.num_days() / 30) as u32).saturating_add(1).min(1200);
+            while guess > 0 {
+                match from.checked_add_months(Months::new(guess)) {
+                    Some(candidate) if candidate <= to => break,
+                    _ => guess -= 1,
+                }
+            }
+            months = guess;
+        }
+
+        let after_months = from.checked_add_months(Months::new(months)).unwrap_or(from);
+        let rem = to - after_months;
+        let days = rem.num_days();
+        let hours = rem.num_hours() - days * 24;
+        let minutes = rem.num_minutes() - rem.num_hours() * 60;
+
+        if months > 0 {
+            if days > 0 {
+                format!(
+                    "{} {} {}",
+                    self.plural(months, TimeUnit::Month),
+                    self.and_word,
+                    self.plural(days as u32, TimeUnit::Day)
+                )
+            } else {
+                self.plural(months, TimeUnit::Month)
+            }
+        } else if days > 0 {
+            if hours > 0 {
+                format!(
+                    "{} {} {}",
+                    self.plural(days as u32, TimeUnit::Day),
+                    self.and_word,
+                    self.plural(hours as u32, TimeUnit::Hour)
+                )
+            } else {
+                self.plural(days as u32, TimeUnit::Day)
+            }
+        } else if hours > 0 {
+            if minutes > 0 {
+                format!(
+                    "{} {} {}",
+                    self.plural(hours as u32, TimeUnit::Hour),
+                    self.and_word,
+                    self.plural(minutes as u32, TimeUnit::Minute)
+                )
+            } else {
+                self.plural(hours as u32, TimeUnit::Hour)
+            }
+        } else {
+            self.plural(minutes.max(1) as u32, TimeUnit::Minute)
+        }
+    }
+
+    /// Versão compacta para o pill de status: "5 months", "12 days".
+    pub fn compact_span(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> String {
+        let diff = to - from;
+        let days = diff.num_days();
+        if days >= 28 {
+            let mut guess = ((days / 30) as u32).saturating_add(1).min(1200);
+            while guess > 1 {
+                match from.checked_add_months(Months::new(guess)) {
+                    Some(candidate) if candidate <= to => break,
+                    _ => guess -= 1,
+                }
+            }
+            if guess <= 1 && days < 45 {
+                return self.plural(days as u32, TimeUnit::Day);
+            }
+            return self.plural(guess, TimeUnit::Month);
+        }
+        if days >= 1 {
+            return self.plural(days as u32, TimeUnit::Day);
+        }
+        let hours = diff.num_hours();
+        if hours >= 1 {
+            self.plural(hours as u32, TimeUnit::Hour)
+        } else {
+            self.few_minutes.to_string()
+        }
+    }
+
+    pub fn countdown_due(&self, span: &str) -> String {
+        match self.lang {
+            Language::En => format!("Overdue by {span}"),
+            Language::PtBr => format!("Vencido há {span}"),
+            Language::Es => format!("Vencido hace {span}"),
+        }
+    }
+
+    pub fn countdown_in(&self, span: &str) -> String {
+        format!("{} {span}", self.in_lower)
+    }
+
+    pub fn status_in_days(&self, days: i64) -> String {
+        format!(
+            "{} {}",
+            self.in_cap,
+            self.plural(days.max(1) as u32, TimeUnit::Day)
+        )
+    }
+
+    pub fn status_in_hours(&self, hours: i64) -> String {
+        format!("{} {hours} h", self.in_cap)
+    }
+
+    pub fn status_in_compact(&self, span: &str) -> String {
+        format!("{} {span}", self.in_cap)
+    }
+
+    // ----- Datas ------------------------------------------------------------
+
+    pub fn format_naive_full(&self, local: NaiveDateTime) -> String {
+        match self.lang {
+            Language::En => {
+                const MONTHS: [&str; 12] = [
+                    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                    "Dec",
+                ];
+                let month = MONTHS[(local.month() - 1) as usize];
+                let hour = local.hour();
+                let (h12, suffix) = match hour {
+                    0 => (12, "AM"),
+                    1..=11 => (hour, "AM"),
+                    12 => (12, "PM"),
+                    _ => (hour - 12, "PM"),
+                };
+                format!(
+                    "{month} {}, {} at {h12}:{:02} {suffix}",
+                    local.day(),
+                    local.year(),
+                    local.minute()
+                )
+            }
+            Language::PtBr => format!(
+                "{:02}/{:02}/{} às {:02}:{:02}",
+                local.day(),
+                local.month(),
+                local.year(),
+                local.hour(),
+                local.minute()
+            ),
+            Language::Es => format!(
+                "{:02}/{:02}/{} a las {:02}:{:02}",
+                local.day(),
+                local.month(),
+                local.year(),
+                local.hour(),
+                local.minute()
+            ),
+        }
+    }
+
+    pub fn format_local_full(&self, dt: DateTime<Utc>) -> String {
+        self.format_naive_full(dt.with_timezone(&Local).naive_local())
+    }
+
+    pub fn today_label(&self) -> String {
+        let today = Local::now().date_naive();
+        let weekday_index = today.weekday().num_days_from_monday() as usize;
+        let month_index = (today.month() - 1) as usize;
+        let (weekday, month) = match self.lang {
+            Language::En => {
+                const WEEKDAYS: [&str; 7] = [
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday",
+                    "Sunday",
+                ];
+                const MONTHS: [&str; 12] = [
+                    "January",
+                    "February",
+                    "March",
+                    "April",
+                    "May",
+                    "June",
+                    "July",
+                    "August",
+                    "September",
+                    "October",
+                    "November",
+                    "December",
+                ];
+                (WEEKDAYS[weekday_index], MONTHS[month_index])
+            }
+            Language::PtBr => {
+                const WEEKDAYS: [&str; 7] = [
+                    "segunda-feira",
+                    "terça-feira",
+                    "quarta-feira",
+                    "quinta-feira",
+                    "sexta-feira",
+                    "sábado",
+                    "domingo",
+                ];
+                const MONTHS: [&str; 12] = [
+                    "janeiro",
+                    "fevereiro",
+                    "março",
+                    "abril",
+                    "maio",
+                    "junho",
+                    "julho",
+                    "agosto",
+                    "setembro",
+                    "outubro",
+                    "novembro",
+                    "dezembro",
+                ];
+                (WEEKDAYS[weekday_index], MONTHS[month_index])
+            }
+            Language::Es => {
+                const WEEKDAYS: [&str; 7] = [
+                    "lunes",
+                    "martes",
+                    "miércoles",
+                    "jueves",
+                    "viernes",
+                    "sábado",
+                    "domingo",
+                ];
+                const MONTHS: [&str; 12] = [
+                    "enero",
+                    "febrero",
+                    "marzo",
+                    "abril",
+                    "mayo",
+                    "junio",
+                    "julio",
+                    "agosto",
+                    "septiembre",
+                    "octubre",
+                    "noviembre",
+                    "diciembre",
+                ];
+                (WEEKDAYS[weekday_index], MONTHS[month_index])
+            }
+        };
+        match self.lang {
+            Language::En => format!("{weekday}, {month} {}", today.day()),
+            Language::PtBr | Language::Es => format!("{weekday}, {} de {month}", today.day()),
+        }
+    }
+
+    // ----- Contagens e frases dinâmicas ------------------------------------
+
+    pub fn reminders_count(&self, n: usize) -> String {
+        let word = match (self.lang, n == 1) {
+            (Language::En, true) => "reminder",
+            (Language::En, false) => "reminders",
+            (Language::PtBr, true) => "lembrete",
+            (Language::PtBr, false) => "lembretes",
+            (Language::Es, true) => "recordatorio",
+            (Language::Es, false) => "recordatorios",
+        };
+        format!("{n} {word}")
+    }
+
+    pub fn needs_attention(&self, n: usize) -> String {
+        let text = self.reminders_count(n);
+        match (self.lang, n == 1) {
+            (Language::En, true) => format!("{text} needs your attention"),
+            (Language::En, false) => format!("{text} need your attention"),
+            (Language::PtBr, true) => format!("{text} precisa da sua atenção"),
+            (Language::PtBr, false) => format!("{text} precisam da sua atenção"),
+            (Language::Es, true) => format!("{text} necesita tu atención"),
+            (Language::Es, false) => format!("{text} necesitan tu atención"),
+        }
+    }
+
+    pub fn total_with_due(&self, total_text: &str, due_text: &str) -> String {
+        format!("{total_text} {}  •  {due_text}", self.in_total)
+    }
+
+    pub fn all_caught_up_sub(&self, total_text: &str) -> String {
+        format!("{total_text}  •  {}", self.all_caught_up_suffix)
+    }
+
+    pub fn waiting_check(&self, n: usize) -> String {
+        format!("{} {}", self.reminders_count(n), self.waiting_check_suffix)
+    }
+
+    pub fn active_sub(&self, n: usize) -> String {
+        match (self.lang, n == 1) {
+            (Language::En, _) => format!("{n} active, {}", self.active_suffix),
+            (Language::PtBr, true) => format!("1 ativo, {}", self.active_suffix),
+            (Language::PtBr, false) => format!("{n} ativos, {}", self.active_suffix),
+            (Language::Es, true) => format!("1 activo, {}", self.active_suffix),
+            (Language::Es, false) => format!("{n} activos, {}", self.active_suffix),
+        }
+    }
+
+    pub fn paused_sub(&self, n: usize) -> String {
+        match (self.lang, n == 1) {
+            (Language::En, true) => format!("1 paused — {}", self.paused_suffix),
+            (Language::En, false) => format!("{n} paused — {}", self.paused_suffix),
+            (Language::PtBr, true) => format!("1 pausado — {}", self.paused_suffix),
+            (Language::PtBr, false) => format!("{n} pausados — {}", self.paused_suffix),
+            (Language::Es, true) => format!("1 pausado — {}", self.paused_suffix),
+            (Language::Es, false) => format!("{n} pausados — {}", self.paused_suffix),
+        }
+    }
+
+    pub fn search_empty_body(&self, query: &str) -> String {
+        match self.lang {
+            Language::En => format!("No reminder matches the search “{query}”."),
+            Language::PtBr => format!("Nenhum lembrete corresponde à busca “{query}”."),
+            Language::Es => format!("Ningún recordatorio coincide con la búsqueda “{query}”."),
+        }
+    }
+
+    pub fn times_word(&self, n: u32) -> String {
+        let word = match (self.lang, n == 1) {
+            (Language::En, true) => "time",
+            (Language::En, false) => "times",
+            (Language::PtBr, true) => "vez",
+            (Language::PtBr, false) => "vezes",
+            (Language::Es, true) => "vez",
+            (Language::Es, false) => "veces",
+        };
+        format!("{n} {word}")
+    }
+
+    pub fn extra_times(&self, n: u32) -> String {
+        match self.lang {
+            Language::En if n == 1 => "1 more time".to_string(),
+            Language::En => format!("{n} more times"),
+            Language::PtBr | Language::Es => self.times_word(n),
+        }
+    }
+
+    pub fn alerts_count(&self, n: u32) -> String {
+        let word = match (self.lang, n == 1) {
+            (Language::En, true) => "alert",
+            (Language::En, false) => "alerts",
+            (Language::PtBr, true) => "aviso",
+            (Language::PtBr, false) => "avisos",
+            (Language::Es, true) => "aviso",
+            (Language::Es, false) => "avisos",
+        };
+        format!("{n} {word}")
+    }
+
+    pub fn repeat_phrase(&self, n: u32, every: &str) -> String {
+        match self.lang {
+            Language::En if n == 1 => format!("repeats 1 more time every {every}"),
+            Language::En => format!("repeats {n} more times every {every}"),
+            Language::PtBr => format!("repete mais {} a cada {every}", self.times_word(n)),
+            Language::Es => format!("se repite {} más cada {every}", self.times_word(n)),
+        }
+    }
+
+    pub fn repeat_more_suffix(&self, n: u32) -> String {
+        match self.lang {
+            Language::En => format!("{}, in addition to the first alert", self.times_word(n)),
+            Language::PtBr => format!("{}, além do primeiro aviso", self.times_word(n)),
+            Language::Es => format!("{}, además del primer aviso", self.times_word(n)),
+        }
+    }
+
+    pub fn repeat_total(&self, total: u32, extra: u32, every_human: &str) -> String {
+        let total_text = self.alerts_count(total);
+        let extra_text = self.extra_times(extra);
+        match self.lang {
+            Language::En => format!(
+                "Total: up to {total_text} per cycle — the first when due and {extra_text} every {every_human}."
+            ),
+            Language::PtBr => format!(
+                "Total: até {total_text} por ciclo — o primeiro ao vencer e mais {extra_text} a cada {every_human}."
+            ),
+            Language::Es => format!(
+                "Total: hasta {total_text} por ciclo — el primero al vencer y {extra_text} más cada {every_human}."
+            ),
+        }
+    }
+
+    pub fn next_reminder_label(&self, dt: &str) -> String {
+        match self.lang {
+            Language::En => format!("Next reminder: {dt}"),
+            Language::PtBr => format!("Próximo lembrete: {dt}"),
+            Language::Es => format!("Próximo recordatorio: {dt}"),
+        }
+    }
+
+    pub fn next_preview_sub(&self, span: &str, n: u32, unit: IntervalUnit) -> String {
+        let unit_word = self.interval_word(unit, n);
+        match self.lang {
+            Language::En => format!("in {span}  •  every {n} {unit_word}"),
+            Language::PtBr => format!("em {span}  •  a cada {n} {unit_word}"),
+            Language::Es => format!("en {span}  •  cada {n} {unit_word}"),
+        }
+    }
+
+    pub fn alert_progress(&self, seq: u32, total: u32) -> String {
+        match self.lang {
+            Language::En => format!("Alert {seq} of {total} in this cycle"),
+            Language::PtBr => format!("Aviso {seq} de {total} neste ciclo"),
+            Language::Es => format!("Aviso {seq} de {total} en este ciclo"),
+        }
+    }
+
+    pub fn due_body(&self, due_text: &str, seq: u32, total: u32) -> String {
+        match self.lang {
+            Language::En => {
+                if total > 1 {
+                    format!(
+                        "Due on {due_text} (alert {seq} of {total}).\nMark as done when resolved."
+                    )
+                } else {
+                    format!("Due on {due_text}.\nMark as done when resolved.")
+                }
+            }
+            Language::PtBr => {
+                if total > 1 {
+                    format!(
+                        "Venceu em {due_text} (aviso {seq} de {total}).\nMarque como conferido quando resolver."
+                    )
+                } else {
+                    format!("Venceu em {due_text}.\nMarque como conferido quando resolver.")
+                }
+            }
+            Language::Es => {
+                if total > 1 {
+                    format!(
+                        "Venció el {due_text} (aviso {seq} de {total}).\nMárcalo como hecho cuando lo resuelvas."
+                    )
+                } else {
+                    format!("Venció el {due_text}.\nMárcalo como hecho cuando lo resuelvas.")
+                }
+            }
+        }
+    }
+
+    // ----- Modais e mensagens ----------------------------------------------
+
+    pub fn delete_body(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => {
+                format!("“{title}” will be removed from your list. This action cannot be undone.")
+            }
+            Language::PtBr => {
+                format!("“{title}” será removido da sua lista. Essa ação não pode ser desfeita.")
+            }
+            Language::Es => {
+                format!("“{title}” se eliminará de tu lista. Esta acción no se puede deshacer.")
+            }
+        }
+    }
+
+    pub fn merge_button(&self, new_count: usize) -> String {
+        if new_count == 0 {
+            self.merge_button_none.to_string()
+        } else {
+            match self.lang {
+                Language::En => format!("Merge with current  (+{new_count})"),
+                Language::PtBr => format!("Mesclar com os atuais  (+{new_count})"),
+                Language::Es => format!("Combinar con los actuales  (+{new_count})"),
+            }
+        }
+    }
+
+    pub fn merge_note_none(&self, incoming_count: usize) -> String {
+        match self.lang {
+            Language::En => format!(
+                "No new reminders: all {incoming_count} in the file are already in your list (by identifier)."
+            ),
+            Language::PtBr => format!(
+                "Nenhum lembrete novo: todos os {incoming_count} do arquivo já estão na sua lista (pelo identificador)."
+            ),
+            Language::Es => format!(
+                "Ningún recordatorio nuevo: todos los {incoming_count} del archivo ya están en tu lista (por identificador)."
+            ),
+        }
+    }
+
+    pub fn merge_note_some(&self, duplicates: usize) -> String {
+        match self.lang {
+            Language::En => format!(
+                "Adds the new reminders (by identifier). Already in your list: {duplicates}."
+            ),
+            Language::PtBr => format!(
+                "Adiciona os lembretes novos (pelo identificador). Já presentes na sua lista: {duplicates}."
+            ),
+            Language::Es => format!(
+                "Añade los recordatorios nuevos (por identificador). Ya están en tu lista: {duplicates}."
+            ),
+        }
+    }
+
+    pub fn replace_note(&self, current_text: &str) -> String {
+        match self.lang {
+            Language::En => format!(
+                "Deletes {current_text} from your list and uses only the backup content."
+            ),
+            Language::PtBr => format!(
+                "Apaga {current_text} da sua lista e usa apenas o conteúdo do backup."
+            ),
+            Language::Es => format!(
+                "Elimina {current_text} de tu lista y usa solo el contenido de la copia de seguridad."
+            ),
+        }
+    }
+
+    pub fn import_counts(&self, incoming_text: &str, current_text: &str) -> String {
+        match self.lang {
+            Language::En => {
+                format!("{incoming_text} found in the file  •  {current_text} in your current list")
+            }
+            Language::PtBr => format!(
+                "{incoming_text} encontrados no arquivo  •  {current_text} na sua lista atual"
+            ),
+            Language::Es => format!(
+                "{incoming_text} encontrados en el archivo  •  {current_text} en tu lista actual"
+            ),
+        }
+    }
+
+    pub fn checked_toast(&self, title: &str, dt: &str) -> String {
+        match self.lang {
+            Language::En => format!("“{title}” checked! Next reminder on {dt}."),
+            Language::PtBr => format!("“{title}” conferido! Próximo lembrete em {dt}."),
+            Language::Es => format!("“{title}” hecho. Próximo recordatorio: {dt}."),
+        }
+    }
+
+    pub fn resumed_due(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("“{title}” resumed — it is already overdue."),
+            Language::PtBr => format!("“{title}” retomado — ele já está vencido."),
+            Language::Es => format!("“{title}” reanudado — ya está vencido."),
+        }
+    }
+
+    pub fn resumed(&self, title: &str, dt: &str) -> String {
+        match self.lang {
+            Language::En => format!("“{title}” resumed. Next reminder on {dt}."),
+            Language::PtBr => format!("“{title}” retomado. Próximo lembrete em {dt}."),
+            Language::Es => format!("“{title}” reanudado. Próximo recordatorio: {dt}."),
+        }
+    }
+
+    pub fn paused_toast(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("“{title}” paused. Alerts are suspended until you resume it."),
+            Language::PtBr => {
+                format!("“{title}” pausado. Os avisos ficam suspensos até você retomar.")
+            }
+            Language::Es => {
+                format!("“{title}” pausado. Los avisos quedan suspendidos hasta que lo reanudes.")
+            }
+        }
+    }
+
+    pub fn deleted_toast(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("Reminder “{title}” deleted."),
+            Language::PtBr => format!("Lembrete “{title}” excluído."),
+            Language::Es => format!("Recordatorio “{title}” eliminado."),
+        }
+    }
+
+    pub fn created_toast(&self, title: &str, dt: &str) -> String {
+        match self.lang {
+            Language::En => format!("Reminder “{title}” created. Next alert on {dt}."),
+            Language::PtBr => format!("Lembrete “{title}” criado. Próximo aviso em {dt}."),
+            Language::Es => format!("Recordatorio “{title}” creado. Próximo aviso: {dt}."),
+        }
+    }
+
+    pub fn updated_toast(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("Reminder “{title}” updated."),
+            Language::PtBr => format!("Lembrete “{title}” atualizado."),
+            Language::Es => format!("Recordatorio “{title}” actualizado."),
+        }
+    }
+
+    pub fn due_toast_single(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("“{title}” is due! Click Done when you resolve it."),
+            Language::PtBr => format!("“{title}” venceu! Clique em Conferido quando resolver."),
+            Language::Es => format!("¡“{title}” venció! Haz clic en Hecho cuando lo resuelvas."),
+        }
+    }
+
+    pub fn due_toast_multi(&self, title: &str, seq: u32, total: u32) -> String {
+        match self.lang {
+            Language::En => format!(
+                "“{title}” is due! Alert {seq} of {total} — click Done when you resolve it."
+            ),
+            Language::PtBr => format!(
+                "“{title}” venceu! Aviso {seq} de {total} — clique em Conferido quando resolver."
+            ),
+            Language::Es => format!(
+                "¡“{title}” venció! Aviso {seq} de {total} — haz clic en Hecho cuando lo resuelvas."
+            ),
+        }
+    }
+
+    pub fn export_done(&self, count_text: &str, path: &str) -> String {
+        match self.lang {
+            Language::En => format!("Backup exported: {count_text} saved to {path}."),
+            Language::PtBr => format!("Backup exportado com {count_text} em {path}."),
+            Language::Es => format!("Copia de seguridad exportada: {count_text} en {path}."),
+        }
+    }
+
+    pub fn import_merged(&self, added_text: &str, skipped_text: Option<&str>) -> String {
+        match (self.lang, skipped_text) {
+            (Language::En, Some(skipped)) => {
+                format!("Backup imported: {added_text}, {skipped} already existed.")
+            }
+            (Language::En, None) => format!("Backup imported: {added_text}."),
+            (Language::PtBr, Some(skipped)) => {
+                format!("Backup importado: {added_text}, {skipped} já existiam.")
+            }
+            (Language::PtBr, None) => format!("Backup importado: {added_text}."),
+            (Language::Es, Some(skipped)) => {
+                format!("Copia importada: {added_text}, {skipped} ya existían.")
+            }
+            (Language::Es, None) => format!("Copia importada: {added_text}."),
+        }
+    }
+
+    pub fn import_replaced(&self, count_text: &str) -> String {
+        match self.lang {
+            Language::En => format!("Backup restored: {count_text} are now part of your list."),
+            Language::PtBr => {
+                format!("Backup restaurado: {count_text} agora fazem parte da sua lista.")
+            }
+            Language::Es => {
+                format!("Copia restaurada: {count_text} ahora forman parte de tu lista.")
+            }
+        }
+    }
+
+    pub fn save_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not save data: {err}"),
+            Language::PtBr => format!("Não foi possível salvar os dados: {err}"),
+            Language::Es => format!("No se pudieron guardar los datos: {err}"),
+        }
+    }
+
+    pub fn open_link_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not open the link: {err}"),
+            Language::PtBr => format!("Não foi possível abrir o link: {err}"),
+            Language::Es => format!("No se pudo abrir el enlace: {err}"),
+        }
+    }
+
+    pub fn notify_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not show the system notification: {err}"),
+            Language::PtBr => format!("Não foi possível mostrar a notificação do sistema: {err}"),
+            Language::Es => format!("No se pudo mostrar la notificación del sistema: {err}"),
+        }
+    }
+
+    pub fn export_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not export the backup: {err}"),
+            Language::PtBr => format!("Não foi possível exportar o backup: {err}"),
+            Language::Es => format!("No se pudo exportar la copia de seguridad: {err}"),
+        }
+    }
+
+    pub fn import_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not import the backup: {err}"),
+            Language::PtBr => format!("Não foi possível importar o backup: {err}"),
+            Language::Es => format!("No se pudo importar la copia de seguridad: {err}"),
+        }
+    }
+
+    pub fn autostart_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not change automatic startup: {err}"),
+            Language::PtBr => format!("Não foi possível alterar a inicialização automática: {err}"),
+            Language::Es => format!("No se pudo cambiar el inicio automático: {err}"),
+        }
+    }
+
+    pub fn status_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Failed: {err}"),
+            Language::PtBr => format!("Falha: {err}"),
+            Language::Es => format!("Error: {err}"),
+        }
+    }
+
+    pub fn remote_delivery_failed(&self, channel: &str, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not send to {channel}: {err}"),
+            Language::PtBr => format!("Não foi possível enviar para {channel}: {err}"),
+            Language::Es => format!("No se pudo enviar a {channel}: {err}"),
+        }
+    }
+
+    pub fn about_version(&self, version: &str) -> String {
+        match self.lang {
+            Language::En => format!("Version {version}  •  Licensed under GNU GPL v3.0"),
+            Language::PtBr => format!("Versão {version}  •  Licenciado sob GNU GPL v3.0"),
+            Language::Es => format!("Versión {version}  •  Licenciado bajo GNU GPL v3.0"),
+        }
+    }
+
+    pub fn warning_corrupt(&self, err: &str, backup: &str) -> String {
+        match self.lang {
+            Language::En => format!(
+                "The data file was corrupted ({err}). A copy was saved to {backup} and the app started empty."
+            ),
+            Language::PtBr => format!(
+                "O arquivo de dados estava corrompido ({err}). Uma cópia foi guardada em {backup} e o app começou vazio."
+            ),
+            Language::Es => format!(
+                "El archivo de datos estaba dañado ({err}). Se guardó una copia en {backup} y la app se inició vacía."
+            ),
+        }
+    }
+
+    pub fn warning_read(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not read the saved data: {err}"),
+            Language::PtBr => format!("Não foi possível ler os dados salvos: {err}"),
+            Language::Es => format!("No se pudieron leer los datos guardados: {err}"),
+        }
+    }
+
+    pub fn import_read_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not read the file: {err}"),
+            Language::PtBr => format!("Não foi possível ler o arquivo: {err}"),
+            Language::Es => format!("No se pudo leer el archivo: {err}"),
+        }
+    }
+
+    pub fn import_invalid_reminders(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("The file does not contain valid reminders: {err}"),
+            Language::PtBr => format!("O arquivo não contém lembretes válidos: {err}"),
+            Language::Es => format!("El archivo no contiene recordatorios válidos: {err}"),
+        }
+    }
+}
+
+define_tr! {
+    // ----- Barra lateral / navegação -----
+    app_tagline: "Recurring reminders", "Lembretes recorrentes", "Recordatorios recurrentes";
+    new_reminder: "New reminder", "Novo lembrete", "Nuevo recordatorio";
+    section_reminders: "REMINDERS", "LEMBRETES", "RECORDATORIOS";
+    search_hint: "Search reminders...", "Buscar lembretes...", "Buscar recordatorios...";
+    license_short: "GPL-3.0 License", "Licença GPL-3.0", "Licencia GPL-3.0";
+    settings: "Settings", "Configurações", "Configuración";
+    import_backup: "Import backup", "Importar backup", "Importar copia de seguridad";
+    export_backup: "Export backup", "Exportar backup", "Exportar copia de seguridad";
+    filter_all: "All", "Todos", "Todos";
+    filter_due: "Overdue", "Vencidos", "Vencidos";
+    filter_active: "Active", "Ativos", "Activos";
+    filter_paused: "Paused", "Pausados", "Pausados";
+    filter_title_all: "All reminders", "Todos os lembretes", "Todos los recordatorios";
+    filter_title_due: "Overdue", "Vencidos", "Vencidos";
+    filter_title_active: "Active", "Ativos", "Activos";
+    filter_title_paused: "Paused", "Pausados", "Pausados";
+
+    // ----- Cabeçalho / lista -----
+    first_reminder_hint: "Start by creating your first recurring reminder.", "Comece criando seu primeiro lembrete recorrente.", "Empieza creando tu primer recordatorio recurrente.";
+    none_due: "No overdue reminders. All caught up!", "Nenhum lembrete vencido. Tudo em dia!", "No hay recordatorios vencidos. ¡Todo al día!";
+    view_due: "View overdue", "Ver vencidos", "Ver vencidos";
+    hero_title: "Take care of what matters, without having to remember", "Cuide do que importa, sem precisar lembrar", "Cuida lo que importa, sin tener que recordarlo";
+    hero_body: "Create recurring reminders for tasks that need to be done from time to time — like signing in to your email account every 6 months. When the time comes, Reminders Check lets you know. Once you are done, click Done and the count starts over.", "Crie lembretes recorrentes para tarefas que precisam ser feitas de tempos em tempos — como entrar na sua conta de e-mail a cada 6 meses. Quando o prazo chegar, o Reminders Check avisa. Depois de fazer, clique em Conferido e a contagem recomeça.", "Crea recordatorios recurrentes para tareas que hay que hacer cada cierto tiempo, como iniciar sesión en tu correo cada 6 meses. Cuando llegue el momento, Reminders Check te avisa. Cuando lo hagas, haz clic en Hecho y la cuenta vuelve a empezar.";
+    hero_cta: "Create my first reminder", "Criar meu primeiro lembrete", "Crear mi primer recordatorio";
+    search_empty_title: "Nothing found", "Nada encontrado", "Nada encontrado";
+    clear_search: "Clear search", "Limpar busca", "Limpiar búsqueda";
+    empty_due_title: "All caught up!", "Tudo em dia!", "¡Todo al día!";
+    empty_due_body: "No overdue reminders here. When a due date arrives, it shows up in this list and you get a notification.", "Nenhum lembrete vencido por aqui. Quando algum prazo chegar, ele aparece nesta lista e você recebe uma notificação.", "No hay recordatorios vencidos por aquí. Cuando llegue una fecha límite, aparecerá en esta lista y recibirás una notificación.";
+    empty_active_title: "No active reminders", "Nenhum lembrete ativo", "Ningún recordatorio activo";
+    empty_active_body: "Resume a paused reminder or create a new one to start getting alerts again.", "Retome um lembrete pausado ou crie um novo para voltar a receber avisos.", "Reanuda un recordatorio pausado o crea uno nuevo para volver a recibir avisos.";
+    empty_paused_title: "No paused reminders", "Nenhum lembrete pausado", "Ningún recordatorio pausado";
+    empty_paused_body: "All your reminders are active. Use the pause button on one of them if you want to suspend alerts temporarily.", "Todos os seus lembretes estão ativos. Use o botão de pausar em um deles se quiser suspender os avisos temporariamente.", "Todos tus recordatorios están activos. Usa el botón de pausa en uno de ellos si quieres suspender los avisos temporalmente.";
+    empty_all_title: "Nothing here", "Nada por aqui", "Nada por aquí";
+    empty_all_body: "Create a new reminder to get started.", "Crie um novo lembrete para começar.", "Crea un nuevo recordatorio para empezar.";
+    view_all: "View all reminders", "Ver todos os lembretes", "Ver todos los recordatorios";
+
+    // ----- Cartão de lembrete -----
+    status_paused: "Paused", "Pausado", "Pausado";
+    status_due: "Overdue", "Vencido", "Vencido";
+    status_soon: "Soon", "Em breve", "Pronto";
+    open_link_hint: "Open link in browser", "Abrir link no navegador", "Abrir enlace en el navegador";
+    edit: "Edit", "Editar", "Editar";
+    checked: "Done", "Conferido", "Hecho";
+    checked_hint: "I have done this — restart the count from now", "Já fiz isso — reiniciar a contagem a partir de agora", "Ya lo hice — reiniciar la cuenta desde ahora";
+    delete_hint: "Delete reminder", "Excluir lembrete", "Eliminar recordatorio";
+    pause_hint: "Pause reminder", "Pausar lembrete", "Pausar recordatorio";
+    resume_hint: "Resume reminder", "Retomar lembrete", "Reanudar recordatorio";
+
+    // ----- Editor -----
+    editor_new_title: "New reminder", "Novo lembrete", "Nuevo recordatorio";
+    editor_new_subtitle: "Give it a name, choose how often, and the app will take care of alerting you.", "Dê um nome, escolha a frequência e o app cuida de avisar você.", "Ponle un nombre, elige la frecuencia y la app se encargará de avisarte.";
+    editor_edit_title: "Edit reminder", "Editar lembrete", "Editar recordatorio";
+    editor_edit_subtitle: "Adjust the details or frequency. The current cycle is kept.", "Ajuste os dados ou a frequência. O ciclo atual é mantido.", "Ajusta los datos o la frecuencia. El ciclo actual se mantiene.";
+    label_title: "Title", "Título", "Título";
+    title_hint: "E.g.: Sign in to email account", "Ex.: Entrar na conta de e-mail", "Ej.: Iniciar sesión en el correo";
+    label_notes: "Notes (optional)", "Notas (opcional)", "Notas (opcional)";
+    notes_hint: "Something to remember later...", "Alguma observação para lembrar depois...", "Alguna observación para recordar después...";
+    label_link: "Link (optional)", "Link (opcional)", "Enlace (opcional)";
+    link_hint: "https://... (opens in the browser with one click)", "https://... (abre no navegador com um clique)", "https://... (se abre en el navegador con un clic)";
+    label_frequency: "Frequency", "Frequência", "Frecuencia";
+    every_prefix: "every", "a cada", "cada";
+    repeat_toggle_title: "Repeat alert until I check it", "Repetir o aviso até eu conferir", "Repetir el aviso hasta que lo marque";
+    repeat_toggle_desc: "If you have not marked it as done yet, the app alerts you again.", "Se você ainda não tiver marcado como conferido, o app avisa de novo.", "Si aún no lo has marcado como hecho, la app te avisa de nuevo.";
+    minutes_word: "minutes", "minutos", "minutos";
+    repeat_more_label: "Repeat", "Repetir mais", "Repetir";
+    save_new: "Save reminder", "Salvar lembrete", "Guardar recordatorio";
+    save_edit: "Save changes", "Salvar alterações", "Guardar cambios";
+    cancel: "Cancel", "Cancelar", "Cancelar";
+    esc_cancel: "Esc to cancel", "Esc para cancelar", "Esc para cancelar";
+    error_title_required: "Give the reminder a name.", "Dê um nome ao lembrete.", "Ponle un nombre al recordatorio.";
+    error_link_spaces: "The link cannot contain spaces.", "O link não pode conter espaços.", "El enlace no puede contener espacios.";
+
+    // ----- Excluir / importar -----
+    delete_title: "Delete reminder?", "Excluir lembrete?", "¿Eliminar recordatorio?";
+    delete_confirm: "Delete", "Excluir", "Eliminar";
+    import_title: "Import backup", "Importar backup", "Importar copia de seguridad";
+    import_subtitle: "Choose how the reminders from the file should enter your list.", "Escolha como os lembretes do arquivo devem entrar na sua lista.", "Elige cómo deben entrar los recordatorios del archivo en tu lista.";
+    merge_button_none: "Merge with current  (none new)", "Mesclar com os atuais  (nenhum novo)", "Combinar con los actuales  (ninguno nuevo)";
+    merge_note_all_new: "Adds only reminders that are not yet in your list (by identifier).", "Adiciona apenas os lembretes que ainda não existem na sua lista (pelo identificador).", "Añade solo los recordatorios que aún no están en tu lista (por identificador).";
+    replace_button: "Replace all reminders", "Substituir todos os lembretes", "Reemplazar todos los recordatorios";
+
+    // ----- Configurações -----
+    settings_title: "Settings", "Configurações", "Configuración";
+    settings_subtitle: "Adjust how Reminders Check starts, runs in the background, and stores your data.", "Ajuste como o Reminders Check inicia, roda em segundo plano e guarda seus dados.", "Ajusta cómo inicia Reminders Check, cómo se ejecuta en segundo plano y cómo guarda tus datos.";
+    section_startup: "STARTUP & BACKGROUND", "INICIALIZAÇÃO E SEGUNDO PLANO", "INICIO Y SEGUNDO PLANO";
+    autostart_title: "Start with the computer", "Iniciar com o computador", "Iniciar con el equipo";
+    autostart_desc: "Opens Reminders Check minimized in the tray when you turn on the computer.", "Abre o Reminders Check minimizado na bandeja ao ligar o computador.", "Abre Reminders Check minimizado en la bandeja al encender el equipo.";
+    close_to_tray_title: "Keep running in the background when closed", "Continuar em segundo plano ao fechar", "Seguir en segundo plano al cerrar";
+    close_to_tray_desc: "When you close the window, the app stays active in the tray to alert you about reminders. To exit, use “Quit” in the tray menu.", "Ao fechar a janela, o app segue ativo na bandeja para avisar dos lembretes. Para encerrar, use “Sair” no menu da bandeja.", "Al cerrar la ventana, la app sigue activa en la bandeja para avisarte de los recordatorios. Para salir, usa “Salir” en el menú de la bandeja.";
+    close_to_tray_desc_no_tray: "The system tray is not available in this environment, so the app will need to exit when the window is closed.", "A bandeja do sistema não está disponível neste ambiente, então o app precisará ser encerrado ao fechar a janela.", "La bandeja del sistema no está disponible en este entorno, así que la app tendrá que cerrarse al cerrar la ventana.";
+    tray_unavailable_tip: "System tray unavailable", "Bandeja do sistema indisponível", "Bandeja del sistema no disponible";
+    section_language: "LANGUAGE", "IDIOMA", "IDIOMA";
+    language_title: "Interface language", "Idioma da interface", "Idioma de la interfaz";
+    language_desc: "Changes the app, tray menu, notifications and dialogs right away.", "Muda o app, o menu da bandeja, as notificações e os diálogos na hora.", "Cambia la app, el menú de la bandeja, las notificaciones y los diálogos al instante.";
+    language_en: "English", "English", "English";
+    language_pt: "Português (Brasil)", "Português (Brasil)", "Português (Brasil)";
+    language_es: "Español", "Español", "Español";
+    section_notifications: "REMOTE NOTIFICATIONS", "NOTIFICAÇÕES REMOTAS", "NOTIFICACIONES REMOTAS";
+    notifications_intro: "Get alerts on your phone or another device when a reminder is due. Messages are sent only when a reminder fires, respecting the repeat schedule.", "Receba avisos no celular ou em outro dispositivo quando um lembrete vencer. As mensagens são enviadas só quando um lembrete dispara, respeitando as repetições.", "Recibe avisos en tu teléfono u otro dispositivo cuando venza un recordatorio. Los mensajes se envían solo cuando se dispara un recordatorio, respetando las repeticiones.";
+    telegram_title: "Telegram", "Telegram", "Telegram";
+    telegram_desc: "Create a bot with @BotFather and send messages to your chat.", "Crie um bot com o @BotFather e envie mensagens para o seu chat.", "Crea un bot con @BotFather y envía mensajes a tu chat.";
+    telegram_token_label: "Bot token", "Token do bot", "Token del bot";
+    telegram_token_hint: "123456:ABC-DEF...", "123456:ABC-DEF...", "123456:ABC-DEF...";
+    telegram_chat_label: "Chat ID", "ID do chat", "ID del chat";
+    telegram_chat_hint: "e.g. 123456789", "ex.: 123456789", "p. ej. 123456789";
+    discord_title: "Discord", "Discord", "Discord";
+    discord_desc: "Send messages to a channel through a webhook.", "Envie mensagens para um canal através de um webhook.", "Envía mensajes a un canal mediante un webhook.";
+    discord_webhook_label: "Webhook URL", "URL do webhook", "URL del webhook";
+    discord_webhook_hint: "https://discord.com/api/webhooks/...", "https://discord.com/api/webhooks/...", "https://discord.com/api/webhooks/...";
+    enabled_label: "Enabled", "Ativado", "Activado";
+    send_test: "Send test", "Enviar teste", "Enviar prueba";
+    sending: "Sending...", "Enviando...", "Enviando...";
+    test_message: "✅ Reminders Check test message — remote notifications are working!", "✅ Mensagem de teste do Reminders Check — as notificações remotas estão funcionando!", "✅ Mensaje de prueba de Reminders Check — ¡las notificaciones remotas funcionan!";
+    status_ok: "Sent successfully.", "Enviado com sucesso.", "Enviado correctamente.";
+    test_missing_fields: "Fill in the fields to send a test.", "Preencha os campos para enviar um teste.", "Completa los campos para enviar una prueba.";
+    credentials_note: "Credentials are stored locally in reminders.json and are not included in backups.", "As credenciais ficam salvas localmente em reminders.json e não entram nos backups.", "Las credenciales se guardan localmente en reminders.json y no se incluyen en las copias de seguridad.";
+    section_data: "YOUR DATA", "SEUS DADOS", "TUS DATOS";
+    data_location: "Your reminders are saved on this computer at:", "Os lembretes ficam salvos neste computador em:", "Tus recordatorios se guardan en este equipo en:";
+    backup_hint: "Use the backup to move your reminders to another computer or recover them after formatting your PC.", "Use o backup para levar seus lembretes para outro computador ou recuperá-los depois de formatar o PC.", "Usa la copia de seguridad para llevar tus recordatorios a otro equipo o recuperarlos después de formatear el PC.";
+    section_about: "ABOUT", "SOBRE", "ACERCA DE";
+    about_tagline: "Recurring reminders that renew with every check-in. Open source and free.", "Lembretes recorrentes que se renovam a cada conferência. Código aberto e gratuito.", "Recordatorios recurrentes que se renuevan con cada revisión. Código abierto y gratuito.";
+    open_repo_hint: "Open the project page in the browser", "Abrir a página do projeto no navegador", "Abrir la página del proyecto en el navegador";
+    close: "Close", "Fechar", "Cerrar";
+    autosave_note: "Changes are saved automatically.", "As alterações são salvas automaticamente.", "Los cambios se guardan automáticamente.";
+
+    // ----- Textos auxiliares / datas -----
+    in_total: "in total", "no total", "en total";
+    all_caught_up_suffix: "all caught up for now", "tudo em dia por enquanto", "todo al día por ahora";
+    waiting_check_suffix: "waiting to be checked", "aguardando conferência", "esperando revisión";
+    active_suffix: "sorted by soonest due date", "ordenados por proximidade do vencimento", "ordenados por proximidad del vencimiento";
+    paused_suffix: "no alerts until resumed", "sem avisos até ser retomado", "sin avisos hasta reanudarlo";
+    in_lower: "in", "em", "en";
+    in_cap: "In", "Em", "En";
+    and_word: "and", "e", "y";
+    less_than_minute: "less than 1 minute", "menos de 1 minuto", "menos de 1 minuto";
+    few_minutes: "a few minutes", "poucos minutos", "pocos minutos";
+
+    // ----- Notificações / bandeja / toasts -----
+    tray_open: "Open Reminders Check", "Abrir Reminders Check", "Abrir Reminders Check";
+    tray_new: "New reminder", "Novo lembrete", "Nuevo recordatorio";
+    tray_quit: "Quit", "Sair", "Salir";
+    toast_done: "Done", "Conferido", "Hecho";
+    toast_open: "Open", "Abrir", "Abrir";
+    nothing_to_export: "You do not have any reminders to export yet.", "Você ainda não tem lembretes para exportar.", "Aún no tienes recordatorios para exportar.";
+    import_empty_file: "The file contains no reminders.", "O arquivo não contém lembretes.", "El archivo no contiene recordatorios.";
+    autostart_on: "Reminders Check will start with your computer, minimized in the tray.", "O Reminders Check vai iniciar junto com o computador, minimizado na bandeja.", "Reminders Check se iniciará con tu equipo, minimizado en la bandeja.";
+    autostart_off: "Automatic startup disabled.", "Inicialização automática desativada.", "Inicio automático desactivado.";
+    close_to_tray_on: "When you close the window, the app will keep running in the tray.", "Ao fechar a janela, o app continuará rodando na bandeja.", "Al cerrar la ventana, la app seguirá ejecutándose en la bandeja.";
+    close_to_tray_off: "When you close the window, Reminders Check will exit.", "Ao fechar a janela, o Reminders Check será encerrado.", "Al cerrar la ventana, Reminders Check se cerrará.";
+    tray_hint_title: "Reminders Check keeps running", "O Reminders Check continua rodando", "Reminders Check sigue ejecutándose";
+    tray_hint_body: "Reminders stay active in the background. To open it again, click the tray icon. To exit, use “Quit” in the tray menu.", "Os lembretes seguem ativos em segundo plano. Para abrir de novo, clique no ícone da bandeja. Para encerrar, use “Sair” no menu da bandeja.", "Los recordatorios siguen activos en segundo plano. Para abrirla de nuevo, haz clic en el icono de la bandeja. Para salir, usa “Salir” en el menú de la bandeja.";
+
+    // ----- Armazenamento / backups -----
+    untitled_reminder: "Untitled", "Sem título", "Sin título";
+    local_backup: "a local backup", "backup local", "una copia local";
+    import_invalid_json: "The file is not valid JSON.", "O arquivo não é um JSON válido.", "El archivo no es un JSON válido.";
+    import_too_many: "The file contains too many reminders.", "O arquivo contém lembretes demais.", "El archivo contiene demasiados recordatorios.";
+    import_not_backup: "This file does not look like a Reminders Check backup.", "Este arquivo não parece ser um backup do Reminders Check.", "Este archivo no parece ser una copia de seguridad de Reminders Check.";
+    export_dialog_title: "Export backup", "Exportar backup", "Exportar copia de seguridad";
+    import_dialog_title: "Import backup", "Importar backup", "Importar copia de seguridad";
+    backup_filter_name: "Reminders Check backup", "Backup do Reminders Check", "Copia de seguridad de Reminders Check";
+    json_file_type: "JSON file", "Arquivo JSON", "Archivo JSON";
+
+    // ----- Diálogos de arquivo -----
+    fd_title_select_directory: "Select folder", "Selecionar pasta", "Seleccionar carpeta";
+    fd_title_select_file: "Open backup", "Abrir backup", "Abrir copia de seguridad";
+    fd_title_select_multiple: "Select files", "Selecionar arquivos", "Seleccionar archivos";
+    fd_title_save_file: "Save backup", "Salvar backup", "Guardar copia de seguridad";
+    fd_cancel: "Cancel", "Cancelar", "Cancelar";
+    fd_overwrite: "Overwrite", "Substituir", "Sobrescribir";
+    fd_reload: "Reload", "Atualizar", "Actualizar";
+    fd_working_directory: "Go to working directory", "Ir para a pasta de trabalho", "Ir a la carpeta de trabajo";
+    fd_select_all: "Select all", "Selecionar tudo", "Seleccionar todo";
+    fd_show_hidden: "Show hidden", "Mostrar ocultos", "Mostrar ocultos";
+    fd_show_system_files: "Show system files", "Mostrar arquivos do sistema", "Mostrar archivos del sistema";
+    fd_heading_pinned: "Pinned", "Fixados", "Fijados";
+    fd_heading_places: "Places", "Locais", "Lugares";
+    fd_heading_devices: "Devices", "Unidades", "Unidades";
+    fd_heading_removable_devices: "Removable devices", "Dispositivos removíveis", "Dispositivos extraíbles";
+    fd_home_dir: "Home", "Início", "Inicio";
+    fd_desktop_dir: "Desktop", "Área de Trabalho", "Escritorio";
+    fd_documents_dir: "Documents", "Documentos", "Documentos";
+    fd_downloads_dir: "Downloads", "Downloads", "Descargas";
+    fd_audio_dir: "Music", "Músicas", "Música";
+    fd_pictures_dir: "Pictures", "Imagens", "Imágenes";
+    fd_videos_dir: "Videos", "Vídeos", "Vídeos";
+    fd_pin_folder: "Pin", "Fixar", "Fijar";
+    fd_unpin_folder: "Unpin", "Desafixar", "Desfijar";
+    fd_rename_pinned_folder: "Rename", "Renomear", "Renombrar";
+    fd_selected_directory: "Selected folder:", "Pasta selecionada:", "Carpeta seleccionada:";
+    fd_selected_file: "Selected file:", "Arquivo selecionado:", "Archivo seleccionado:";
+    fd_selected_items: "Selected items:", "Itens selecionados:", "Elementos seleccionados:";
+    fd_file_name: "File name:", "Nome do arquivo:", "Nombre del archivo:";
+    fd_file_filter_all_files: "All files", "Todos os arquivos", "Todos los archivos";
+    fd_save_extension_any: "Any", "Qualquer", "Cualquiera";
+    fd_open_button: "Open", "Abrir", "Abrir";
+    fd_save_button: "Save", "Salvar", "Guardar";
+    fd_cancel_button: "Cancel", "Cancelar", "Cancelar";
+    fd_overwrite_file_modal_text: "already exists. Do you want to overwrite it?", "já existe. Deseja substituí-lo?", "ya existe. ¿Quieres sobrescribirlo?";
+    fd_err_empty_folder_name: "Folder name cannot be empty", "O nome da pasta não pode ficar vazio", "El nombre de la carpeta no puede estar vacío";
+    fd_err_empty_file_name: "File name cannot be empty", "O nome do arquivo não pode ficar vazio", "El nombre del archivo no puede estar vacío";
+    fd_err_directory_exists: "A folder with that name already exists", "Já existe uma pasta com esse nome", "Ya existe una carpeta con ese nombre";
+    fd_err_file_exists: "A file with that name already exists", "Já existe um arquivo com esse nome", "Ya existe un archivo con ese nombre";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{NaiveDate, TimeZone};
+
+    fn dt(y: i32, m: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(y, m, d, h, mi, 0).unwrap()
+    }
+
+    #[test]
+    fn language_defaults_to_english_and_serializes() {
+        assert_eq!(Language::default(), Language::En);
+        let json = serde_json::to_string(&Language::PtBr).unwrap();
+        assert_eq!(json, "\"pt_br\"");
+        let back: Language = serde_json::from_str("\"es\"").unwrap();
+        assert_eq!(back, Language::Es);
+    }
+
+    #[test]
+    fn date_format_is_localized() {
+        let local = NaiveDate::from_ymd_opt(2026, 12, 17)
+            .unwrap()
+            .and_hms_opt(14, 30, 0)
+            .unwrap();
+        assert_eq!(
+            Language::En.tr().format_naive_full(local),
+            "Dec 17, 2026 at 2:30 PM"
+        );
+        assert_eq!(
+            Language::PtBr.tr().format_naive_full(local),
+            "17/12/2026 às 14:30"
+        );
+        assert_eq!(
+            Language::Es.tr().format_naive_full(local),
+            "17/12/2026 a las 14:30"
+        );
+        let midnight = NaiveDate::from_ymd_opt(2026, 1, 5)
+            .unwrap()
+            .and_hms_opt(0, 5, 0)
+            .unwrap();
+        assert_eq!(
+            Language::En.tr().format_naive_full(midnight),
+            "Jan 5, 2026 at 12:05 AM"
+        );
+    }
+
+    #[test]
+    fn humanized_text_in_all_languages() {
+        let a = dt(2026, 1, 15, 10, 0);
+        assert_eq!(
+            Language::En.tr().humanize_span(a, dt(2026, 6, 27, 10, 0)),
+            "5 months and 12 days"
+        );
+        assert_eq!(
+            Language::PtBr.tr().humanize_span(a, dt(2026, 6, 27, 10, 0)),
+            "5 meses e 12 dias"
+        );
+        assert_eq!(
+            Language::Es.tr().humanize_span(a, dt(2026, 1, 18, 14, 0)),
+            "3 días y 4 horas"
+        );
+        assert_eq!(
+            Language::En.tr().humanize_span(a, dt(2026, 1, 15, 10, 0)),
+            "less than 1 minute"
+        );
+        assert_eq!(
+            Language::En.tr().humanize_minutes(90),
+            "1 hour and 30 minutes"
+        );
+        assert_eq!(
+            Language::Es.tr().humanize_minutes(90),
+            "1 hora y 30 minutos"
+        );
+        assert_eq!(
+            Language::En.tr().interval_phrase(6, IntervalUnit::Months),
+            "every 6 months"
+        );
+        assert_eq!(
+            Language::PtBr.tr().interval_phrase(1, IntervalUnit::Days),
+            "a cada 1 dia"
+        );
+        assert_eq!(
+            Language::Es.tr().interval_phrase(2, IntervalUnit::Years),
+            "cada 2 años"
+        );
+    }
+}

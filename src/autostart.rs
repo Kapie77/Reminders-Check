@@ -38,15 +38,13 @@ pub fn is_enabled() -> bool {
 }
 
 /// Liga ou desliga a inicialização automática.
+/// Em caso de erro, devolve o detalhe técnico para ser formatado pelo app.
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
-    let launcher = launcher().ok_or_else(|| {
-        "Não foi possível localizar o executável para configurar a inicialização automática."
-            .to_string()
-    })?;
+    let launcher = launcher().ok_or_else(|| "executable path unavailable".to_string())?;
     let result = if enabled {
         launcher.enable()
     } else {
         launcher.disable()
     };
-    result.map_err(|e| format!("O sistema recusou a alteração: {e}"))
+    result.map_err(|e| e.to_string())
 }

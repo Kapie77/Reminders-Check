@@ -9,7 +9,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Datelike, Local, Utc, Weekday};
+use chrono::{DateTime, Local, Utc};
 use eframe::Frame;
 use egui::{
     pos2, vec2, Align, Align2, Color32, Context, CornerRadius, Id, Key, Label, Layout, Margin,
@@ -19,10 +19,10 @@ use egui_file_dialog::{FileDialog, FileDialogLabels};
 use uuid::Uuid;
 
 use crate::autostart;
-use crate::model::{
-    format_local_full, humanize_minutes, humanize_span, Filter, IntervalUnit, Reminder, Store,
-};
+use crate::i18n::{Language, Tr};
+use crate::model::{Filter, IntervalUnit, Reminder, Store};
 use crate::notify::{ActionCallback, Notifier, NotifyAction};
+use crate::remote::{self, Channel};
 use crate::storage;
 use crate::theme;
 use crate::tray::{self, TrayCommand, TrayHandle};
@@ -176,6 +176,27 @@ enum ImportChoice {
     Cancel,
 }
 
+struct Fired {
+    id: Uuid,
+    title: String,
+    body: String,
+    notes: String,
+    link: String,
+    seq: u32,
+    total: u32,
+}
+
+enum RemoteEvent {
+    Test {
+        channel: Channel,
+        result: Result<(), String>,
+    },
+    Delivery {
+        channel: Channel,
+        result: Result<(), String>,
+    },
+}
+
 // ---------------------------------------------------------------------------
 // Aplicativo
 // ---------------------------------------------------------------------------
@@ -198,6 +219,10 @@ pub struct RemindersApp {
     tray: Option<TrayHandle>,
     action_tx: Sender<NotifyAction>,
     action_rx: Receiver<NotifyAction>,
+    remote_tx: Sender<RemoteEvent>,
+    remote_rx: Receiver<RemoteEvent>,
+    remote_testing: [bool; 2],
+    remote_status: [Option<Result<(), String>>; 2],
     allow_close: bool,
     start_hidden: bool,
     icon_texture: Option<TextureHandle>,
@@ -213,7 +238,7 @@ impl RemindersApp {
         theme::setup(ctx);
 
         let data_path = storage::data_file();
-        let outcome = storage::load(&data_path);
+        let storage::LoadOutcome { store, warning } = storage::load(&data_path);
 
         // Garante o diretório de dados e grava o ícone usado pelas notificações do Windows.
         let ico_path = storage::asset_file("icon.ico");
@@ -222,9 +247,15 @@ impl RemindersApp {
         }
         let _ = std::fs::write(&ico_path, ICON_ICO);
 
-        let notifier = Notifier::new(Some(ico_path));
-        let tray = tray::setup(ctx, ICON_PNG);
+        // Iniciar com o sistema é o padrão: a cada execução, sincroniza o caminho
+        // do executável no registro/atalho de inicialização automática.
+        if store.settings.autostart {
+            let _ = autostart::set_enabled(true);
+        }
         let autostart_enabled = autostart::is_enabled();
+
+        let notifier = Notifier::new(Some(ico_path));
+        let tray = tray::setup(ctx, ICON_PNG, store.settings.language.tr());
 
         let (action_tx, action_rx) = channel::<NotifyAction>();
         if let Some(action) = initial_action {
@@ -233,6 +264,7 @@ impl RemindersApp {
         // Escuta comandos de ativação (instância única / botões das notificações).
         crate::instance::start_listener(action_tx.clone(), ctx.clone());
 
+        let (remote_tx, remote_rx) = channel::<RemoteEvent>();
         let icon_texture = load_icon_texture(ctx);
 
         // Thread que "acorda" a lógica periodicamente, mesmo com a janela escondida.
@@ -248,7 +280,7 @@ impl RemindersApp {
         }
 
         let mut app = Self {
-            store: outcome.store,
+            store,
             data_path,
             filter: Filter::All,
             search: String::new(),
@@ -265,13 +297,27 @@ impl RemindersApp {
             tray,
             action_tx,
             action_rx,
+            remote_tx,
+            remote_rx,
+            remote_testing: [false; 2],
+            remote_status: [None, None],
             allow_close: false,
             start_hidden: start_minimized,
             icon_texture,
         };
 
-        if let Some(warning) = outcome.warning {
-            app.toast(ToastKind::Error, warning);
+        if let Some(warning) = warning {
+            let tr = app.tr();
+            let message = match warning {
+                storage::LoadWarning::Corrupt { detail, backup } => {
+                    let backup_text = backup
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| tr.local_backup.to_string());
+                    tr.warning_corrupt(&detail, &backup_text)
+                }
+                storage::LoadWarning::ReadError(err) => tr.warning_read(&err),
+            };
+            app.toast(ToastKind::Error, message);
         }
 
         // Se o app foi aberto minimizado mas não há bandeja, mostra a janela normalmente.
@@ -283,6 +329,16 @@ impl RemindersApp {
     }
 
     // ----- utilidades internas ------------------------------------------------
+
+    fn tr(&self) -> &'static Tr {
+        self.store.settings.language.tr()
+    }
+
+    fn rebuild_tray(&mut self, ctx: &Context) {
+        let tr = self.tr();
+        self.tray = None;
+        self.tray = tray::setup(ctx, ICON_PNG, tr);
+    }
 
     fn toast(&mut self, kind: ToastKind, message: impl Into<String>) {
         let toast = Toast {
@@ -299,10 +355,8 @@ impl RemindersApp {
 
     fn persist(&mut self) {
         if let Err(err) = storage::save(&self.data_path, &self.store) {
-            self.toast(
-                ToastKind::Error,
-                format!("Não foi possível salvar os dados: {err}"),
-            );
+            let message = self.tr().save_failed(&err.to_string());
+            self.toast(ToastKind::Error, message);
         }
     }
 
@@ -331,13 +385,9 @@ impl RemindersApp {
         let title = reminder.title.clone();
         let next_due = reminder.next_due();
         self.persist();
-        self.toast(
-            ToastKind::Success,
-            format!(
-                "“{title}” conferido! Próximo lembrete em {}.",
-                format_local_full(next_due)
-            ),
-        );
+        let tr = self.tr();
+        let message = tr.checked_toast(&title, &tr.format_local_full(next_due));
+        self.toast(ToastKind::Success, message);
     }
 
     fn toggle_active(&mut self, id: Uuid) {
@@ -351,26 +401,17 @@ impl RemindersApp {
         let next_due = reminder.next_due();
         let due_now = reminder.is_due(now);
         self.persist();
+        let tr = self.tr();
         if active {
-            if due_now {
-                self.toast(
-                    ToastKind::Info,
-                    format!("“{title}” retomado — ele já está vencido."),
-                );
+            let message = if due_now {
+                tr.resumed_due(&title)
             } else {
-                self.toast(
-                    ToastKind::Info,
-                    format!(
-                        "“{title}” retomado. Próximo lembrete em {}.",
-                        format_local_full(next_due)
-                    ),
-                );
-            }
+                tr.resumed(&title, &tr.format_local_full(next_due))
+            };
+            self.toast(ToastKind::Info, message);
         } else {
-            self.toast(
-                ToastKind::Info,
-                format!("“{title}” pausado. Os avisos ficam suspensos até você retomar."),
-            );
+            let message = tr.paused_toast(&title);
+            self.toast(ToastKind::Info, message);
         }
     }
 
@@ -380,55 +421,133 @@ impl RemindersApp {
         };
         let removed = self.store.reminders.remove(position);
         self.persist();
-        self.toast(
-            ToastKind::Info,
-            format!("Lembrete “{}” excluído.", removed.title),
-        );
+        let message = self.tr().deleted_toast(&removed.title);
+        self.toast(ToastKind::Info, message);
     }
 
     fn open_link(&mut self, link: &str) {
         let url = link_url(link);
         if let Err(err) = open::that(&url) {
-            self.toast(
-                ToastKind::Error,
-                format!("Não foi possível abrir o link: {err}"),
-            );
+            let message = self.tr().open_link_failed(&err.to_string());
+            self.toast(ToastKind::Error, message);
+        }
+    }
+
+    // ----- notificações remotas ----------------------------------------------
+
+    fn spawn_remote_test(&mut self, ctx: &Context, channel: Channel) {
+        let settings = self.store.settings.remote.clone();
+        let text = self.tr().test_message.to_string();
+        let tx = self.remote_tx.clone();
+        let repaint_ctx = ctx.clone();
+        self.remote_testing[channel.index()] = true;
+        self.remote_status[channel.index()] = None;
+        let spawned = std::thread::Builder::new()
+            .name(format!("reminders-remote-test-{}", channel.index()))
+            .spawn(move || {
+                let result = match channel {
+                    Channel::Telegram => remote::send_telegram(&settings.telegram, &text),
+                    Channel::Discord => remote::send_discord(&settings.discord, &text),
+                };
+                let _ = tx.send(RemoteEvent::Test { channel, result });
+                repaint_ctx.request_repaint();
+            });
+        if spawned.is_err() {
+            self.remote_testing[channel.index()] = false;
+            self.remote_status[channel.index()] = Some(Err("thread error".to_string()));
+        }
+    }
+
+    fn dispatch_remote(&mut self, ctx: &Context, item: &Fired) {
+        let settings = self.store.settings.remote.clone();
+        let tr = self.tr();
+        let mut text = format!("⏰ {}\n\n{}", item.title, item.body);
+        if !item.notes.is_empty() {
+            text.push_str("\n\n");
+            text.push_str(&item.notes);
+        }
+        if !item.link.is_empty() {
+            text.push_str("\n\n🔗 ");
+            text.push_str(&item.link);
+        }
+        for channel in Channel::ALL {
+            let ready = match channel {
+                Channel::Telegram => settings.telegram.is_ready(),
+                Channel::Discord => settings.discord.is_ready(),
+            };
+            if !ready {
+                continue;
+            }
+            let tx = self.remote_tx.clone();
+            let repaint_ctx = ctx.clone();
+            let text = text.clone();
+            let settings = settings.clone();
+            self.remote_testing[channel.index()] = true;
+            let spawned = std::thread::Builder::new()
+                .name(format!("reminders-remote-{}", channel.index()))
+                .spawn(move || {
+                    let result = match channel {
+                        Channel::Telegram => remote::send_telegram(&settings.telegram, &text),
+                        Channel::Discord => remote::send_discord(&settings.discord, &text),
+                    };
+                    let _ = tx.send(RemoteEvent::Delivery { channel, result });
+                    repaint_ctx.request_repaint();
+                });
+            if spawned.is_err() {
+                self.remote_testing[channel.index()] = false;
+                let message = tr.remote_delivery_failed(channel.label(tr), "thread error");
+                self.toast(ToastKind::Error, message);
+            }
+        }
+    }
+
+    fn process_remote_events(&mut self) {
+        while let Ok(event) = self.remote_rx.try_recv() {
+            match event {
+                RemoteEvent::Test { channel, result } => {
+                    self.remote_testing[channel.index()] = false;
+                    match &result {
+                        Ok(()) => {
+                            let message = self.tr().status_ok;
+                            self.toast(ToastKind::Success, message);
+                        }
+                        Err(err) => {
+                            let message = self.tr().status_failed(err);
+                            self.toast(ToastKind::Error, message);
+                        }
+                    }
+                    self.remote_status[channel.index()] = Some(result);
+                }
+                RemoteEvent::Delivery { channel, result } => {
+                    self.remote_testing[channel.index()] = false;
+                    if let Err(err) = &result {
+                        let tr = self.tr();
+                        let message = tr.remote_delivery_failed(channel.label(tr), err);
+                        self.toast(ToastKind::Error, message);
+                    }
+                    self.remote_status[channel.index()] = Some(result);
+                }
+            }
         }
     }
 
     // ----- lógica periódica ---------------------------------------------------
 
     fn process_due(&mut self, ctx: &Context, now: DateTime<Utc>) {
-        struct Fired {
-            id: Uuid,
-            title: String,
-            body: String,
-            seq: u32,
-            total: u32,
-        }
-
+        let tr = self.tr();
         let mut fired: Vec<Fired> = Vec::new();
         for reminder in &mut self.store.reminders {
             if let Some(seq) = reminder.take_due_notification(now) {
                 let total = reminder.notifications_per_cycle();
                 let due = reminder.next_due();
-                let body = if total > 1 {
-                    format!(
-                        "Venceu em {} (aviso {} de {}).\nMarque como conferido quando resolver.",
-                        format_local_full(due),
-                        seq,
-                        total
-                    )
-                } else {
-                    format!(
-                        "Venceu em {}.\nMarque como conferido quando resolver.",
-                        format_local_full(due)
-                    )
-                };
+                let due_text = tr.format_local_full(due);
+                let body = tr.due_body(&due_text, seq, total);
                 fired.push(Fired {
                     id: reminder.id,
                     title: reminder.title.clone(),
                     body,
+                    notes: reminder.notes.clone(),
+                    link: reminder.link.clone(),
                     seq,
                     total,
                 });
@@ -450,31 +569,20 @@ impl RemindersApp {
 
             if let Err(err) = self
                 .notifier
-                .notify(item.id, &item.title, &item.body, callback)
+                .notify(item.id, &item.title, &item.body, callback, tr)
             {
-                self.toast(
-                    ToastKind::Error,
-                    format!("Não foi possível mostrar a notificação do sistema: {err}"),
-                );
+                let message = tr.notify_failed(&err);
+                self.toast(ToastKind::Error, message);
             }
 
-            if item.total > 1 {
-                self.toast(
-                    ToastKind::Warning,
-                    format!(
-                        "“{}” venceu! Aviso {} de {} — clique em Conferido quando resolver.",
-                        item.title, item.seq, item.total
-                    ),
-                );
+            let message = if item.total > 1 {
+                tr.due_toast_multi(&item.title, item.seq, item.total)
             } else {
-                self.toast(
-                    ToastKind::Warning,
-                    format!(
-                        "“{}” venceu! Clique em Conferido quando resolver.",
-                        item.title
-                    ),
-                );
-            }
+                tr.due_toast_single(&item.title)
+            };
+            self.toast(ToastKind::Warning, message);
+
+            self.dispatch_remote(ctx, &item);
         }
     }
 
@@ -486,11 +594,9 @@ impl RemindersApp {
     // ----- backups ------------------------------------------------------------
 
     fn begin_export(&mut self) {
+        let tr = self.tr();
         if self.store.reminders.is_empty() {
-            self.toast(
-                ToastKind::Info,
-                "Você ainda não tem lembretes para exportar.",
-            );
+            self.toast(ToastKind::Info, tr.nothing_to_export);
             return;
         }
         let name = format!(
@@ -499,13 +605,13 @@ impl RemindersApp {
         );
         let dialog = FileDialog::new()
             .id(Id::unique("reminders-file-dialog"))
-            .title("Exportar backup")
+            .title(tr.export_dialog_title)
             .default_file_name(&name)
-            .add_file_filter_extensions("Backup do Reminders Check", vec!["json"])
-            .default_file_filter("Backup do Reminders Check")
-            .add_save_extension("Arquivo JSON", "json")
-            .default_save_extension("Arquivo JSON")
-            .labels(portuguese_labels());
+            .add_file_filter_extensions(tr.backup_filter_name, vec!["json"])
+            .default_file_filter(tr.backup_filter_name)
+            .add_save_extension(tr.json_file_type, "json")
+            .default_save_extension(tr.json_file_type)
+            .labels(file_dialog_labels(tr));
         self.file_dialog = Some(dialog);
         self.dialog_mode = Some(DialogMode::Export);
         if let Some(dialog) = self.file_dialog.as_mut() {
@@ -514,12 +620,13 @@ impl RemindersApp {
     }
 
     fn begin_import(&mut self) {
+        let tr = self.tr();
         let dialog = FileDialog::new()
             .id(Id::unique("reminders-file-dialog"))
-            .title("Importar backup")
-            .add_file_filter_extensions("Backup do Reminders Check", vec!["json"])
-            .default_file_filter("Backup do Reminders Check")
-            .labels(portuguese_labels());
+            .title(tr.import_dialog_title)
+            .add_file_filter_extensions(tr.backup_filter_name, vec!["json"])
+            .default_file_filter(tr.backup_filter_name)
+            .labels(file_dialog_labels(tr));
         self.file_dialog = Some(dialog);
         self.dialog_mode = Some(DialogMode::Import);
         if let Some(dialog) = self.file_dialog.as_mut() {
@@ -528,27 +635,26 @@ impl RemindersApp {
     }
 
     fn finish_export(&mut self, path: &Path) {
+        let tr = self.tr();
         match storage::export_backup(&self.store, path) {
-            Ok(count) => self.toast(
-                ToastKind::Success,
-                format!(
-                    "Backup exportado com {} em {}.",
-                    plural_lembretes(count),
-                    path.display()
-                ),
-            ),
-            Err(err) => self.toast(
-                ToastKind::Error,
-                format!("Não foi possível exportar o backup: {err}"),
-            ),
+            Ok(count) => {
+                let message =
+                    tr.export_done(&tr.reminders_count(count), &path.display().to_string());
+                self.toast(ToastKind::Success, message);
+            }
+            Err(err) => {
+                let message = tr.export_failed(&err);
+                self.toast(ToastKind::Error, message);
+            }
         }
     }
 
     fn finish_import(&mut self, path: &Path) {
-        match storage::import_backup(path) {
+        let tr = self.tr();
+        match storage::import_backup(path, tr) {
             Ok(reminders) => {
                 if reminders.is_empty() {
-                    self.toast(ToastKind::Info, "O arquivo não contém lembretes.");
+                    self.toast(ToastKind::Info, tr.import_empty_file);
                 } else {
                     self.pending_import = Some(PendingImport {
                         path: path.to_path_buf(),
@@ -556,10 +662,10 @@ impl RemindersApp {
                     });
                 }
             }
-            Err(err) => self.toast(
-                ToastKind::Error,
-                format!("Não foi possível importar o backup: {err}"),
-            ),
+            Err(err) => {
+                let message = tr.import_failed(&err);
+                self.toast(ToastKind::Error, message);
+            }
         }
     }
 
@@ -570,15 +676,10 @@ impl RemindersApp {
         let (added, skipped) =
             storage::merge_reminders(&mut self.store.reminders, pending.reminders);
         self.persist();
-        let message = if skipped > 0 {
-            format!(
-                "Backup importado: {}, {} já existiam.",
-                plural_lembretes(added),
-                plural_lembretes(skipped)
-            )
-        } else {
-            format!("Backup importado: {}.", plural_lembretes(added))
-        };
+        let tr = self.tr();
+        let added_text = tr.reminders_count(added);
+        let skipped_text = (skipped > 0).then(|| tr.reminders_count(skipped));
+        let message = tr.import_merged(&added_text, skipped_text.as_deref());
         self.toast(ToastKind::Success, message);
     }
 
@@ -589,13 +690,9 @@ impl RemindersApp {
         let count = pending.reminders.len();
         self.store.reminders = pending.reminders;
         self.persist();
-        self.toast(
-            ToastKind::Success,
-            format!(
-                "Backup restaurado: {} agora fazem parte da sua lista.",
-                plural_lembretes(count)
-            ),
-        );
+        let tr = self.tr();
+        let message = tr.import_replaced(&tr.reminders_count(count));
+        self.toast(ToastKind::Success, message);
     }
 
     // ----- editor -------------------------------------------------------------
@@ -603,16 +700,17 @@ impl RemindersApp {
     fn submit_editor(&mut self) {
         let now = self.now;
 
+        let tr = self.tr();
         let prepared = {
             let Some(editor) = self.editor.as_mut() else {
                 return;
             };
             let title = editor.title.trim().to_string();
             if title.is_empty() {
-                editor.error = Some("Dê um nome ao lembrete.".to_string());
+                editor.error = Some(tr.error_title_required.to_string());
                 return;
             }
-            let link = match normalize_link(&editor.link) {
+            let link = match normalize_link(&editor.link, tr) {
                 Ok(link) => link,
                 Err(message) => {
                     editor.error = Some(message);
@@ -662,10 +760,7 @@ impl RemindersApp {
                 );
                 let next_due = reminder.next_due();
                 self.store.reminders.push(reminder);
-                toast_message = Some(format!(
-                    "Lembrete “{title}” criado. Próximo aviso em {}.",
-                    format_local_full(next_due)
-                ));
+                toast_message = Some(tr.created_toast(&title, &tr.format_local_full(next_due)));
             }
             EditorTarget::Existing(id) => {
                 if let Some(reminder) = self.store.reminders.iter_mut().find(|r| r.id == id) {
@@ -684,7 +779,7 @@ impl RemindersApp {
                         reminder.notified = 0;
                         reminder.next_notification_at = None;
                     }
-                    toast_message = Some(format!("Lembrete “{title}” atualizado."));
+                    toast_message = Some(tr.updated_toast(&title));
                 }
             }
         }
@@ -720,21 +815,21 @@ impl RemindersApp {
         match autostart::set_enabled(enabled) {
             Ok(()) => {
                 self.autostart_enabled = autostart::is_enabled();
+                self.store.settings.autostart = enabled;
+                self.persist();
+                let tr = self.tr();
                 if enabled {
-                    self.toast(
-                        ToastKind::Success,
-                        "O Reminders Check vai iniciar junto com o computador, minimizado na bandeja.",
-                    );
+                    self.toast(ToastKind::Success, tr.autostart_on);
                 } else {
-                    self.toast(ToastKind::Info, "Inicialização automática desativada.");
+                    self.toast(ToastKind::Info, tr.autostart_off);
                 }
             }
             Err(err) => {
                 self.autostart_enabled = autostart::is_enabled();
-                self.toast(
-                    ToastKind::Error,
-                    format!("Não foi possível alterar a inicialização automática: {err}"),
-                );
+                self.store.settings.autostart = self.autostart_enabled;
+                self.persist();
+                let message = self.tr().autostart_failed(&err);
+                self.toast(ToastKind::Error, message);
             }
         }
     }
@@ -742,17 +837,22 @@ impl RemindersApp {
     fn apply_close_to_tray(&mut self, enabled: bool) {
         self.store.settings.close_to_tray = enabled;
         self.persist();
-        if enabled {
-            self.toast(
-                ToastKind::Info,
-                "Ao fechar a janela, o app continuará rodando na bandeja.",
-            );
+        let tr = self.tr();
+        let message = if enabled {
+            tr.close_to_tray_on
         } else {
-            self.toast(
-                ToastKind::Info,
-                "Ao fechar a janela, o Reminders Check será encerrado.",
-            );
+            tr.close_to_tray_off
+        };
+        self.toast(ToastKind::Info, message);
+    }
+
+    fn apply_language(&mut self, ctx: &Context, language: Language) {
+        if self.store.settings.language == language {
+            return;
         }
+        self.store.settings.language = language;
+        self.persist();
+        self.rebuild_tray(ctx);
     }
 }
 
@@ -801,6 +901,8 @@ impl eframe::App for RemindersApp {
             }
         }
 
+        self.process_remote_events();
+
         // Fechar a janela: esconde na bandeja ou encerra de verdade.
         if ctx.input(|i| i.viewport().close_requested()) {
             if !self.allow_close && self.store.settings.close_to_tray && self.tray.is_some() {
@@ -808,10 +910,10 @@ impl eframe::App for RemindersApp {
                 ctx.send_viewport_cmd(ViewportCommand::Visible(false));
                 if !self.store.settings.tray_hint_shown {
                     self.store.settings.tray_hint_shown = true;
-                    let _ = self.notifier.notify_message(
-                        "O Reminders Check continua rodando",
-                        "Os lembretes seguem ativos em segundo plano. Para abrir de novo, clique no ícone da bandeja. Para encerrar, use “Sair” no menu da bandeja.",
-                    );
+                    let tr = self.tr();
+                    let _ = self
+                        .notifier
+                        .notify_message(tr.tray_hint_title, tr.tray_hint_body);
                     self.persist();
                 }
             } else if self.allow_close || !self.store.settings.close_to_tray {
@@ -866,6 +968,7 @@ impl eframe::App for RemindersApp {
 
 impl RemindersApp {
     fn sidebar(&mut self, ui: &mut Ui) {
+        let tr = self.tr();
         // Marca do app
         ui.horizontal(|ui| {
             if let Some(texture) = self.icon_texture.clone() {
@@ -880,7 +983,7 @@ impl RemindersApp {
                         .color(theme::TEXT),
                 );
                 ui.label(
-                    RichText::new("Lembretes recorrentes")
+                    RichText::new(tr.app_tagline)
                         .font(theme::regular(12.0))
                         .color(theme::MUTED),
                 );
@@ -889,12 +992,19 @@ impl RemindersApp {
 
         ui.add_space(18.0);
 
-        if widgets::button_full(ui, "+  Novo lembrete", ButtonKind::Primary, 44.0).clicked() {
+        if widgets::button_full(
+            ui,
+            &format!("+  {}", tr.new_reminder),
+            ButtonKind::Primary,
+            44.0,
+        )
+        .clicked()
+        {
             self.open_new_editor();
         }
 
         ui.add_space(16.0);
-        widgets::section_label(ui, "LEMBRETES");
+        widgets::section_label(ui, tr.section_reminders);
         ui.add_space(2.0);
 
         let now = self.now;
@@ -908,7 +1018,8 @@ impl RemindersApp {
         for (filter, glyph, count) in entries {
             let danger = filter == Filter::Due && due_count > 0;
             let selected = self.filter == filter;
-            if widgets::nav_item(ui, glyph, filter.label(), Some(count), selected, danger).clicked()
+            if widgets::nav_item(ui, glyph, filter.label(tr), Some(count), selected, danger)
+                .clicked()
             {
                 self.filter = filter;
             }
@@ -919,7 +1030,7 @@ impl RemindersApp {
         ui.add(
             egui::TextEdit::singleline(&mut self.search)
                 .hint_text(
-                    RichText::new("🔍  Buscar lembretes...")
+                    RichText::new(format!("🔍  {}", tr.search_hint))
                         .font(theme::regular(13.5))
                         .color(theme::FAINT),
                 )
@@ -932,18 +1043,22 @@ impl RemindersApp {
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.add_space(2.0);
             ui.label(
-                RichText::new(format!("v{}  •  Licença GPL-3.0", storage::APP_VERSION))
-                    .font(theme::regular(11.5))
-                    .color(theme::FAINT),
+                RichText::new(format!(
+                    "v{}  •  {}",
+                    storage::APP_VERSION,
+                    tr.license_short
+                ))
+                .font(theme::regular(11.5))
+                .color(theme::FAINT),
             );
             ui.add_space(6.0);
-            if widgets::side_button(ui, "⚙", "Configurações", false).clicked() {
+            if widgets::side_button(ui, "⚙", tr.settings, false).clicked() {
                 self.settings_open = true;
             }
-            if widgets::side_button(ui, "📥", "Importar backup", false).clicked() {
+            if widgets::side_button(ui, "📥", tr.import_backup, false).clicked() {
                 self.begin_import();
             }
-            if widgets::side_button(ui, "📤", "Exportar backup", false).clicked() {
+            if widgets::side_button(ui, "📤", tr.export_backup, false).clicked() {
                 self.begin_export();
             }
             ui.add_space(4.0);
@@ -959,6 +1074,7 @@ impl RemindersApp {
 impl RemindersApp {
     fn main_area(&mut self, ui: &mut Ui) {
         let now = self.now;
+        let tr = self.tr();
         let due_count = self.store.due_count(now);
         let total = self.store.reminders.len();
 
@@ -966,48 +1082,30 @@ impl RemindersApp {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new(self.filter.title())
+                    RichText::new(self.filter.title(tr))
                         .font(theme::bold(25.0))
                         .color(theme::TEXT),
                 );
                 let subtitle = match self.filter {
                     Filter::All => {
                         if total == 0 {
-                            "Comece criando seu primeiro lembrete recorrente.".to_string()
+                            tr.first_reminder_hint.to_string()
                         } else if due_count > 0 {
-                            let due_text = if due_count == 1 {
-                                "1 lembrete precisa da sua atenção".to_string()
-                            } else {
-                                format!("{due_count} lembretes precisam da sua atenção")
-                            };
-                            format!("{} no total  •  {due_text}", plural_lembretes(total))
+                            let due_text = tr.needs_attention(due_count);
+                            tr.total_with_due(&tr.reminders_count(total), &due_text)
                         } else {
-                            format!("{}  •  tudo em dia por enquanto", plural_lembretes(total))
+                            tr.all_caught_up_sub(&tr.reminders_count(total))
                         }
                     }
                     Filter::Due => {
                         if due_count == 0 {
-                            "Nenhum lembrete vencido. Tudo em dia!".to_string()
+                            tr.none_due.to_string()
                         } else {
-                            format!("{} aguardando conferência", plural_lembretes(due_count))
+                            tr.waiting_check(due_count)
                         }
                     }
-                    Filter::Active => {
-                        let count = self.store.active_count();
-                        if count == 1 {
-                            "1 ativo, ordenado por proximidade do vencimento".to_string()
-                        } else {
-                            format!("{count} ativos, ordenados por proximidade do vencimento")
-                        }
-                    }
-                    Filter::Paused => {
-                        let count = self.store.paused_count();
-                        if count == 1 {
-                            "1 pausado — sem avisos até ser retomado".to_string()
-                        } else {
-                            format!("{count} pausados — sem avisos até serem retomados")
-                        }
-                    }
+                    Filter::Active => tr.active_sub(self.store.active_count()),
+                    Filter::Paused => tr.paused_sub(self.store.paused_count()),
                 };
                 ui.add_space(2.0);
                 ui.label(
@@ -1019,7 +1117,7 @@ impl RemindersApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 widgets::chip(
                     ui,
-                    &format!("📅  {}", today_label()),
+                    &format!("📅  {}", tr.today_label()),
                     theme::MUTED,
                     theme::SURFACE,
                     Some(theme::BORDER),
@@ -1043,11 +1141,7 @@ impl RemindersApp {
                             .font(theme::semibold(17.0))
                             .color(theme::DANGER_BRIGHT),
                     );
-                    let text = if due_count == 1 {
-                        "1 lembrete precisa da sua atenção".to_string()
-                    } else {
-                        format!("{due_count} lembretes precisam da sua atenção")
-                    };
+                    let text = tr.needs_attention(due_count);
                     ui.label(
                         RichText::new(text)
                             .font(theme::semibold(14.0))
@@ -1056,7 +1150,7 @@ impl RemindersApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if widgets::button_sized(
                             ui,
-                            "Ver vencidos",
+                            tr.view_due,
                             ButtonKind::DangerGhost,
                             32.0,
                             12.5,
@@ -1097,7 +1191,7 @@ impl RemindersApp {
             .show(ui, |ui| {
                 ui.add_space(2.0);
                 for reminder in &reminders {
-                    if let Some(chosen) = reminder_card_ui(ui, reminder, now) {
+                    if let Some(chosen) = reminder_card_ui(ui, reminder, now, tr) {
                         action = Some(chosen);
                     }
                     ui.add_space(12.0);
@@ -1117,6 +1211,7 @@ impl RemindersApp {
     }
 
     fn empty_state(&mut self, ui: &mut Ui, no_reminders: bool, query: &str) {
+        let tr = self.tr();
         ui.add_space(46.0);
         ui.vertical_centered(|ui| {
             if no_reminders {
@@ -1125,25 +1220,23 @@ impl RemindersApp {
                 }
                 ui.add_space(18.0);
                 ui.label(
-                    RichText::new("Cuide do que importa, sem precisar lembrar")
+                    RichText::new(tr.hero_title)
                         .font(theme::bold(22.0))
                         .color(theme::TEXT),
                 );
                 ui.add_space(8.0);
                 ui.add(
                     Label::new(
-                        RichText::new(
-                            "Crie lembretes recorrentes para tarefas que precisam ser feitas de tempos em tempos — como entrar na sua conta de e-mail a cada 6 meses.Quando o prazo chegar, o Reminders Check avisa. Depois de fazer, clique em Conferido e a contagem recomeça.",
-                        )
-                        .font(theme::regular(14.0))
-                        .color(theme::MUTED),
+                        RichText::new(tr.hero_body)
+                            .font(theme::regular(14.0))
+                            .color(theme::MUTED),
                     )
                     .wrap(),
                 );
                 ui.add_space(18.0);
                 if widgets::button_sized(
                     ui,
-                    "+  Criar meu primeiro lembrete",
+                    &format!("+  {}", tr.hero_cta),
                     ButtonKind::Primary,
                     44.0,
                     14.0,
@@ -1153,52 +1246,41 @@ impl RemindersApp {
                     self.open_new_editor();
                 }
             } else if !query.is_empty() {
-                ui.label(RichText::new("🔍").font(theme::bold(38.0)).color(theme::FAINT));
+                ui.label(
+                    RichText::new("🔍")
+                        .font(theme::bold(38.0))
+                        .color(theme::FAINT),
+                );
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new("Nada encontrado")
+                    RichText::new(tr.search_empty_title)
                         .font(theme::bold(20.0))
                         .color(theme::TEXT),
                 );
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(format!(
-                        "Nenhum lembrete corresponde à busca “{}”.",
-                        self.search.trim()
-                    ))
-                    .font(theme::regular(13.5))
-                    .color(theme::MUTED),
+                    RichText::new(tr.search_empty_body(self.search.trim()))
+                        .font(theme::regular(13.5))
+                        .color(theme::MUTED),
                 );
                 ui.add_space(14.0);
-                if widgets::button_sized(ui, "Limpar busca", ButtonKind::Secondary, 38.0, 13.5)
+                if widgets::button_sized(ui, tr.clear_search, ButtonKind::Secondary, 38.0, 13.5)
                     .clicked()
                 {
                     self.search.clear();
                 }
             } else {
                 let (glyph, title, description) = match self.filter {
-                    Filter::Due => (
-                        "🎉",
-                        "Tudo em dia!",
-                        "Nenhum lembrete vencido por aqui. Quando algum prazo chegar, ele aparece nesta lista e você recebe uma notificação.",
-                    ),
-                    Filter::Active => (
-                        "⏸",
-                        "Nenhum lembrete ativo",
-                        "Retome um lembrete pausado ou crie um novo para voltar a receber avisos.",
-                    ),
-                    Filter::Paused => (
-                        "▶",
-                        "Nenhum lembrete pausado",
-                        "Todos os seus lembretes estão ativos. Use o botão de pausar em um deles se quiser suspender os avisos temporariamente.",
-                    ),
-                    Filter::All => (
-                        "📋",
-                        "Nada por aqui",
-                        "Crie um novo lembrete para começar.",
-                    ),
+                    Filter::Due => ("🎉", tr.empty_due_title, tr.empty_due_body),
+                    Filter::Active => ("⏸", tr.empty_active_title, tr.empty_active_body),
+                    Filter::Paused => ("▶", tr.empty_paused_title, tr.empty_paused_body),
+                    Filter::All => ("📋", tr.empty_all_title, tr.empty_all_body),
                 };
-                ui.label(RichText::new(glyph).font(theme::bold(38.0)).color(theme::FAINT));
+                ui.label(
+                    RichText::new(glyph)
+                        .font(theme::bold(38.0))
+                        .color(theme::FAINT),
+                );
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new(title)
@@ -1215,7 +1297,7 @@ impl RemindersApp {
                     .wrap(),
                 );
                 ui.add_space(14.0);
-                if widgets::button_sized(ui, "Ver todos os lembretes", ButtonKind::Secondary, 38.0, 13.5)
+                if widgets::button_sized(ui, tr.view_all, ButtonKind::Secondary, 38.0, 13.5)
                     .clicked()
                 {
                     self.filter = Filter::All;
@@ -1229,7 +1311,12 @@ impl RemindersApp {
 // Cartão de lembrete
 // ---------------------------------------------------------------------------
 
-fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Option<CardAction> {
+fn reminder_card_ui(
+    ui: &mut Ui,
+    reminder: &Reminder,
+    now: DateTime<Utc>,
+    tr: &Tr,
+) -> Option<CardAction> {
     let due = reminder.is_due(now);
     let paused = !reminder.active;
     let total = reminder.notifications_per_cycle();
@@ -1278,7 +1365,7 @@ fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Opt
                             } else {
                                 (theme::accent_soft(), theme::ACCENT_HOVER)
                             };
-                            widgets::pill(ui, &reminder.status_label(now), pill_bg, pill_fg);
+                            widgets::pill(ui, &reminder.status_label(now, tr), pill_bg, pill_fg);
                             ui.add_space(4.0);
                             let title_width = ui.available_width().max(80.0);
                             ui.allocate_ui_with_layout(
@@ -1320,12 +1407,12 @@ fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Opt
                         ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                         widgets::chip(
                             ui,
-                            &format!("🔁  {}", reminder.interval_phrase()),
+                            &format!("🔁  {}", reminder.interval_phrase(tr)),
                             theme::ACCENT_HOVER,
                             theme::accent_soft(),
                             None,
                         );
-                        if let Some(repeat) = reminder.repeat_phrase() {
+                        if let Some(repeat) = reminder.repeat_phrase(tr) {
                             widgets::chip(
                                 ui,
                                 &format!("⏱  {repeat}"),
@@ -1343,7 +1430,7 @@ fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Opt
                                 theme::cyan_soft(),
                                 theme::alpha(theme::CYAN, 54),
                             )
-                            .on_hover_text("Abrir link no navegador")
+                            .on_hover_text(tr.open_link_hint)
                             .clicked()
                             {
                                 action = Some(CardAction::OpenLink(reminder.link.clone()));
@@ -1364,11 +1451,9 @@ fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Opt
 
                     // Próximo lembrete + contagem regressiva
                     ui.add_space(9.0);
-                    let due_text = format!(
-                        "Próximo lembrete: {}",
-                        format_local_full(reminder.next_due())
-                    );
-                    let countdown = reminder.countdown_label(now);
+                    let due_text =
+                        tr.next_reminder_label(&tr.format_local_full(reminder.next_due()));
+                    let countdown = reminder.countdown_label(now, tr);
                     let countdown_color = if due {
                         theme::DANGER_BRIGHT
                     } else if paused {
@@ -1401,15 +1486,15 @@ fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Opt
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if widgets::icon_button(ui, "🗑", ButtonKind::DangerGhost, 36.0)
-                                .on_hover_text("Excluir lembrete")
+                                .on_hover_text(tr.delete_hint)
                                 .clicked()
                             {
                                 action = Some(CardAction::Delete(reminder.id));
                             }
                             let (pause_glyph, pause_tip) = if reminder.active {
-                                ("⏸", "Pausar lembrete")
+                                ("⏸", tr.pause_hint)
                             } else {
-                                ("▶", "Retomar lembrete")
+                                ("▶", tr.resume_hint)
                             };
                             if widgets::icon_button(ui, pause_glyph, ButtonKind::Ghost, 36.0)
                                 .on_hover_text(pause_tip)
@@ -1419,7 +1504,7 @@ fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Opt
                             }
                             if widgets::button_sized(
                                 ui,
-                                "✎  Editar",
+                                &format!("✎  {}", tr.edit),
                                 ButtonKind::Secondary,
                                 36.0,
                                 13.0,
@@ -1430,12 +1515,12 @@ fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Opt
                             }
                             if widgets::button_sized(
                                 ui,
-                                "✔  Conferido",
+                                &format!("✔  {}", tr.checked),
                                 ButtonKind::Success,
                                 36.0,
                                 13.0,
                             )
-                            .on_hover_text("Já fiz isso — reiniciar a contagem a partir de agora")
+                            .on_hover_text(tr.checked_hint)
                             .clicked()
                             {
                                 action = Some(CardAction::Check(reminder.id));
@@ -1445,10 +1530,9 @@ fn reminder_card_ui(ui: &mut Ui, reminder: &Reminder, now: DateTime<Utc>) -> Opt
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     ui.add_space(2.0);
                                     ui.label(
-                                        RichText::new(format!(
-                                            "Aviso {} de {} neste ciclo",
+                                        RichText::new(tr.alert_progress(
                                             reminder.notified.max(1).min(total),
-                                            total
+                                            total,
                                         ))
                                         .font(theme::medium(12.0))
                                         .color(theme::WARNING),
@@ -1516,6 +1600,7 @@ fn modal_title(ui: &mut Ui, title: &str, subtitle: &str) {
 impl RemindersApp {
     fn editor_modal(&mut self, ctx: &Context) {
         let now = self.now;
+        let tr = self.tr();
         let mut close = false;
         let mut submit = false;
 
@@ -1531,17 +1616,9 @@ impl RemindersApp {
                 .show(ctx, |ui| {
                     ui.set_width(540.0);
                     if is_new {
-                        modal_title(
-                            ui,
-                            "Novo lembrete",
-                            "Dê um nome, escolha a frequência e o app cuida de avisar você.",
-                        );
+                        modal_title(ui, tr.editor_new_title, tr.editor_new_subtitle);
                     } else {
-                        modal_title(
-                            ui,
-                            "Editar lembrete",
-                            "Ajuste os dados ou a frequência. O ciclo atual é mantido.",
-                        );
+                        modal_title(ui, tr.editor_edit_title, tr.editor_edit_subtitle);
                     }
 
                     // O corpo rola quando o conteúdo não cabe na altura da janela.
@@ -1551,240 +1628,227 @@ impl RemindersApp {
                         .max_height(body_max_height)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                    ui.set_max_width((ui.available_width() - 14.0).max(120.0));
-                    modal_label(ui, "Título");
-                    let title_response = widgets::text_input(
-                        ui,
-                        &mut editor.title,
-                        "Ex.: Entrar na conta de e-mail",
-                    );
-                    if editor.focus_title {
-                        title_response.request_focus();
-                        editor.focus_title = false;
-                    }
-                    if title_response.lost_focus()
-                        && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift)
-                    {
-                        submit = true;
-                    }
+                            ui.set_max_width((ui.available_width() - 14.0).max(120.0));
+                            modal_label(ui, tr.label_title);
+                            let title_response =
+                                widgets::text_input(ui, &mut editor.title, tr.title_hint);
+                            if editor.focus_title {
+                                title_response.request_focus();
+                                editor.focus_title = false;
+                            }
+                            if title_response.lost_focus()
+                                && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift)
+                            {
+                                submit = true;
+                            }
 
-                    ui.add_space(12.0);
-                    modal_label(ui, "Notas (opcional)");
-                    widgets::text_area(
-                        ui,
-                        &mut editor.notes,
-                        "Alguma observação para lembrar depois...",
-                        3,
-                    );
+                            ui.add_space(12.0);
+                            modal_label(ui, tr.label_notes);
+                            widgets::text_area(ui, &mut editor.notes, tr.notes_hint, 3);
 
-                    ui.add_space(12.0);
-                    modal_label(ui, "Link (opcional)");
-                    widgets::text_input(
-                        ui,
-                        &mut editor.link,
-                        "https://... (abre no navegador com um clique)",
-                    );
+                            ui.add_space(12.0);
+                            modal_label(ui, tr.label_link);
+                            widgets::text_input(ui, &mut editor.link, tr.link_hint);
 
-                    ui.add_space(14.0);
-                    modal_label(ui, "Frequência");
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new("A cada")
-                                .font(theme::regular(13.5))
-                                .color(theme::TEXT_SOFT),
-                        );
-                        widgets::number_input(ui, &mut editor.interval_value, 58.0, 1..=9999);
-                        let mut unit = editor.interval_unit;
-                        let mut options: Vec<(IntervalUnit, &'static str)> = IntervalUnit::ALL
-                            .iter()
-                            .map(|u| (*u, u.button_label()))
-                            .collect();
-                        if widgets::segmented(ui, &options, &mut unit) {
-                            editor.interval_unit = unit;
-                        }
-                        options.clear();
-                    });
-
-                    // Prévia do próximo aviso
-                    ui.add_space(14.0);
-                    let value = editor.interval_value.clamp(1, 9999);
-                    let next = editor.interval_unit.add_to(now, value);
-                    let unit_label = if value == 1 {
-                        editor.interval_unit.singular()
-                    } else {
-                        editor.interval_unit.plural()
-                    };
-                    egui::Frame::new()
-                        .fill(theme::accent_soft())
-                        .corner_radius(CornerRadius::same(12))
-                        .inner_margin(Margin::symmetric(14, 11))
-                        .stroke(Stroke::new(1.0, theme::alpha(theme::ACCENT, 70)))
-                        .show(ui, |ui| {
+                            ui.add_space(14.0);
+                            modal_label(ui, tr.label_frequency);
+                            ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new("🔔")
-                                        .font(theme::semibold(18.0))
-                                        .color(theme::ACCENT_HOVER),
-                                );
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "Próximo lembrete: {}",
-                                            format_local_full(next)
-                                        ))
-                                        .font(theme::semibold(13.5))
-                                        .color(theme::TEXT),
-                                    );
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "em {}  •  a cada {value} {unit_label}",
-                                            humanize_span(now, next)
-                                        ))
-                                        .font(theme::regular(12.5))
+                                    RichText::new(capitalize_first(tr.every_prefix))
+                                        .font(theme::regular(13.5))
                                         .color(theme::TEXT_SOFT),
-                                    );
+                                );
+                                widgets::number_input(
+                                    ui,
+                                    &mut editor.interval_value,
+                                    58.0,
+                                    1..=9999,
+                                );
+                                let mut unit = editor.interval_unit;
+                                let mut options: Vec<(IntervalUnit, &'static str)> =
+                                    IntervalUnit::ALL
+                                        .iter()
+                                        .map(|u| (*u, tr.interval_button(*u)))
+                                        .collect();
+                                if widgets::segmented(ui, &options, &mut unit) {
+                                    editor.interval_unit = unit;
+                                }
+                                options.clear();
+                            });
+
+                            // Prévia do próximo aviso
+                            ui.add_space(14.0);
+                            let value = editor.interval_value.clamp(1, 9999);
+                            let next = editor.interval_unit.add_to(now, value);
+                            egui::Frame::new()
+                                .fill(theme::accent_soft())
+                                .corner_radius(CornerRadius::same(12))
+                                .inner_margin(Margin::symmetric(14, 11))
+                                .stroke(Stroke::new(1.0, theme::alpha(theme::ACCENT, 70)))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new("🔔")
+                                                .font(theme::semibold(18.0))
+                                                .color(theme::ACCENT_HOVER),
+                                        );
+                                        ui.vertical(|ui| {
+                                            ui.label(
+                                                RichText::new(tr.next_reminder_label(
+                                                    &tr.format_local_full(next),
+                                                ))
+                                                .font(theme::semibold(13.5))
+                                                .color(theme::TEXT),
+                                            );
+                                            ui.label(
+                                                RichText::new(tr.next_preview_sub(
+                                                    &tr.humanize_span(now, next),
+                                                    value,
+                                                    editor.interval_unit,
+                                                ))
+                                                .font(theme::regular(12.5))
+                                                .color(theme::TEXT_SOFT),
+                                            );
+                                        });
+                                    });
                                 });
-                            });
-                        });
 
-                    // Repetição do aviso
-                    ui.add_space(14.0);
-                    ui.horizontal(|ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            widgets::toggle(ui, &mut editor.repeat_enabled);
-                            ui.add_space(4.0);
-                            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                                ui.label(
-                                    RichText::new("Repetir o aviso até eu conferir")
-                                        .font(theme::semibold(13.5))
-                                        .color(theme::TEXT),
-                                );
-                                ui.label(
-                                    RichText::new(
-                                        "Se você ainda não tiver marcado como conferido, o app avisa de novo.",
-                                    )
-                                    .font(theme::regular(12.0))
-                                    .color(theme::MUTED),
-                                );
-                            });
-                        });
-                    });
-
-                    if editor.repeat_enabled {
-                        ui.add_space(10.0);
-                        egui::Frame::new()
-                            .fill(theme::SURFACE_2)
-                            .corner_radius(CornerRadius::same(12))
-                            .inner_margin(Margin::symmetric(14, 12))
-                            .stroke(Stroke::new(1.0, theme::BORDER))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("A cada")
-                                            .font(theme::regular(13.0))
-                                            .color(theme::TEXT_SOFT),
-                                    );
-                                    widgets::number_input(
+                            // Repetição do aviso
+                            ui.add_space(14.0);
+                            ui.horizontal(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    widgets::toggle(
                                         ui,
-                                        &mut editor.repeat_every_minutes,
-                                        58.0,
-                                        1..=43_200,
+                                        &mut editor.repeat_enabled,
+                                        tr.repeat_toggle_title,
                                     );
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "minutos  ({})",
-                                            humanize_minutes(editor.repeat_every_minutes)
-                                        ))
-                                        .font(theme::regular(13.0))
-                                        .color(theme::TEXT_SOFT),
-                                    );
+                                    ui.add_space(4.0);
+                                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                                        ui.label(
+                                            RichText::new(tr.repeat_toggle_title)
+                                                .font(theme::semibold(13.5))
+                                                .color(theme::TEXT),
+                                        );
+                                        ui.label(
+                                            RichText::new(tr.repeat_toggle_desc)
+                                                .font(theme::regular(12.0))
+                                                .color(theme::MUTED),
+                                        );
+                                    });
                                 });
-                                ui.add_space(8.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("Repetir mais")
-                                            .font(theme::regular(13.0))
-                                            .color(theme::TEXT_SOFT),
-                                    );
-                                    widgets::number_input(ui, &mut editor.repeat_extra, 50.0, 1..=100);
-                                    let extra = editor.repeat_extra.clamp(1, 100);
-                                    let vezes = if extra == 1 {
-                                        "vez".to_string()
-                                    } else {
-                                        format!("{extra} vezes")
-                                    };
-                                    ui.label(
-                                        RichText::new(format!("{vezes}, além do primeiro aviso"))
-                                            .font(theme::regular(13.0))
-                                            .color(theme::TEXT_SOFT),
-                                    );
-                                });
-                                ui.add_space(6.0);
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Total: até {} por ciclo — o primeiro ao vencer e mais {} a cada {}.",
-                                        {
-                                            let total = 1 + editor.repeat_extra.clamp(1, 100);
-                                            if total == 1 {
-                                                "1 aviso".to_string()
-                                            } else {
-                                                format!("{total} avisos")
-                                            }
-                                        },
-                                        {
-                                            let extra = editor.repeat_extra.clamp(1, 100);
-                                            if extra == 1 {
-                                                "1 vez".to_string()
-                                            } else {
-                                                format!("{extra} vezes")
-                                            }
-                                        },
-                                        humanize_minutes(editor.repeat_every_minutes)
-                                    ))
-                                    .font(theme::regular(12.0))
-                                    .color(theme::MUTED),
-                                );
                             });
-                    }
 
-                    if let Some(error) = &editor.error {
-                        ui.add_space(12.0);
-                        egui::Frame::new()
-                            .fill(theme::danger_soft())
-                            .corner_radius(CornerRadius::same(10))
-                            .inner_margin(Margin::symmetric(12, 9))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(format!("⚠  {error}"))
-                                        .font(theme::medium(13.0))
-                                        .color(theme::DANGER_BRIGHT),
-                                );
-                            });
-                    }
+                            if editor.repeat_enabled {
+                                ui.add_space(10.0);
+                                egui::Frame::new()
+                                    .fill(theme::SURFACE_2)
+                                    .corner_radius(CornerRadius::same(12))
+                                    .inner_margin(Margin::symmetric(14, 12))
+                                    .stroke(Stroke::new(1.0, theme::BORDER))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(capitalize_first(tr.every_prefix))
+                                                    .font(theme::regular(13.0))
+                                                    .color(theme::TEXT_SOFT),
+                                            );
+                                            widgets::number_input(
+                                                ui,
+                                                &mut editor.repeat_every_minutes,
+                                                58.0,
+                                                1..=43_200,
+                                            );
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{}  ({})",
+                                                    tr.minutes_word,
+                                                    tr.humanize_minutes(
+                                                        editor.repeat_every_minutes
+                                                    )
+                                                ))
+                                                .font(theme::regular(13.0))
+                                                .color(theme::TEXT_SOFT),
+                                            );
+                                        });
+                                        ui.add_space(8.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(tr.repeat_more_label)
+                                                    .font(theme::regular(13.0))
+                                                    .color(theme::TEXT_SOFT),
+                                            );
+                                            widgets::number_input(
+                                                ui,
+                                                &mut editor.repeat_extra,
+                                                50.0,
+                                                1..=100,
+                                            );
+                                            let extra = editor.repeat_extra.clamp(1, 100);
+                                            ui.label(
+                                                RichText::new(tr.repeat_more_suffix(extra))
+                                                    .font(theme::regular(13.0))
+                                                    .color(theme::TEXT_SOFT),
+                                            );
+                                        });
+                                        ui.add_space(6.0);
+                                        ui.label(
+                                            RichText::new(tr.repeat_total(
+                                                1 + editor.repeat_extra.clamp(1, 100),
+                                                editor.repeat_extra.clamp(1, 100),
+                                                &tr.humanize_minutes(editor.repeat_every_minutes),
+                                            ))
+                                            .font(theme::regular(12.0))
+                                            .color(theme::MUTED),
+                                        );
+                                    });
+                            }
+
+                            if let Some(error) = &editor.error {
+                                ui.add_space(12.0);
+                                egui::Frame::new()
+                                    .fill(theme::danger_soft())
+                                    .corner_radius(CornerRadius::same(10))
+                                    .inner_margin(Margin::symmetric(12, 9))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(format!("⚠  {error}"))
+                                                .font(theme::medium(13.0))
+                                                .color(theme::DANGER_BRIGHT),
+                                        );
+                                    });
+                            }
                         });
 
                     ui.add_space(16.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let save_label = if is_new {
-                                "Salvar lembrete"
-                            } else {
-                                "Salvar alterações"
-                            };
-                            if widgets::button_sized(ui, save_label, ButtonKind::Primary, 40.0, 14.0)
-                                .clicked()
+                            let save_label = if is_new { tr.save_new } else { tr.save_edit };
+                            if widgets::button_sized(
+                                ui,
+                                save_label,
+                                ButtonKind::Primary,
+                                40.0,
+                                14.0,
+                            )
+                            .clicked()
                             {
                                 submit = true;
                             }
-                            if widgets::button_sized(ui, "Cancelar", ButtonKind::Secondary, 40.0, 13.5)
-                                .clicked()
+                            if widgets::button_sized(
+                                ui,
+                                tr.cancel,
+                                ButtonKind::Secondary,
+                                40.0,
+                                13.5,
+                            )
+                            .clicked()
                             {
                                 close = true;
                             }
                             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                 ui.label(
-                                    RichText::new("Esc para cancelar")
+                                    RichText::new(tr.esc_cancel)
                                         .font(theme::regular(12.0))
                                         .color(theme::FAINT),
                                 );
@@ -1809,6 +1873,7 @@ impl RemindersApp {
         let Some(id) = self.confirm_delete else {
             return;
         };
+        let tr = self.tr();
         let title = self
             .store
             .reminders
@@ -1832,30 +1897,34 @@ impl RemindersApp {
                 );
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Excluir lembrete?")
+                    RichText::new(tr.delete_title)
                         .font(theme::bold(19.0))
                         .color(theme::TEXT),
                 );
                 ui.add_space(6.0);
                 ui.add(
                     Label::new(
-                        RichText::new(format!(
-                            "“{title}” será removido da sua lista. Essa ação não pode ser desfeita."
-                        ))
-                        .font(theme::regular(13.5))
-                        .color(theme::MUTED),
+                        RichText::new(tr.delete_body(&title))
+                            .font(theme::regular(13.5))
+                            .color(theme::MUTED),
                     )
                     .wrap(),
                 );
                 ui.add_space(20.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::button_sized(ui, "Excluir", ButtonKind::Danger, 40.0, 14.0)
-                            .clicked()
+                        if widgets::button_sized(
+                            ui,
+                            tr.delete_confirm,
+                            ButtonKind::Danger,
+                            40.0,
+                            14.0,
+                        )
+                        .clicked()
                         {
                             confirmed = true;
                         }
-                        if widgets::button_sized(ui, "Cancelar", ButtonKind::Secondary, 40.0, 13.5)
+                        if widgets::button_sized(ui, tr.cancel, ButtonKind::Secondary, 40.0, 13.5)
                             .clicked()
                         {
                             cancelled = true;
@@ -1881,6 +1950,7 @@ impl RemindersApp {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| pending.path.display().to_string());
+        let tr = self.tr();
         let incoming_count = pending.reminders.len();
         let current_count = self.store.reminders.len();
         let new_count = pending
@@ -1897,11 +1967,7 @@ impl RemindersApp {
             .backdrop_color(Color32::from_black_alpha(170))
             .show(ctx, |ui| {
                 ui.set_width(470.0);
-                modal_title(
-                    ui,
-                    "Importar backup",
-                    "Escolha como os lembretes do arquivo devem entrar na sua lista.",
-                );
+                modal_title(ui, tr.import_title, tr.import_subtitle);
 
                 egui::Frame::new()
                     .fill(theme::SURFACE_2)
@@ -1915,10 +1981,9 @@ impl RemindersApp {
                                 .color(theme::TEXT),
                         );
                         ui.label(
-                            RichText::new(format!(
-                                "{} encontrados no arquivo  •  {} na sua lista atual",
-                                capitalize_first(&plural_lembretes(incoming_count)),
-                                plural_lembretes(current_count)
+                            RichText::new(tr.import_counts(
+                                &capitalize_first(&tr.reminders_count(incoming_count)),
+                                &tr.reminders_count(current_count),
                             ))
                             .font(theme::regular(12.5))
                             .color(theme::MUTED),
@@ -1926,31 +1991,17 @@ impl RemindersApp {
                     });
 
                 ui.add_space(14.0);
-                if widgets::button_full(
-                    ui,
-                    &if new_count == 0 {
-                        "Mesclar com os atuais  (nenhum novo)".to_string()
-                    } else {
-                        format!("Mesclar com os atuais  (+{new_count})")
-                    },
-                    ButtonKind::Primary,
-                    42.0,
-                )
-                .clicked()
+                if widgets::button_full(ui, &tr.merge_button(new_count), ButtonKind::Primary, 42.0)
+                    .clicked()
                 {
                     choice = Some(ImportChoice::Merge);
                 }
                 let merge_note = if new_count == 0 {
-                    format!(
-                        "Nenhum lembrete novo: todos os {incoming_count} do arquivo já estão na sua lista (pelo identificador)."
-                    )
+                    tr.merge_note_none(incoming_count)
                 } else if duplicate_count == 0 {
-                    "Adiciona apenas os lembretes que ainda não existem na sua lista (pelo identificador)."
-                        .to_string()
+                    tr.merge_note_all_new.to_string()
                 } else {
-                    format!(
-                        "Adiciona os lembretes novos (pelo identificador). Já presentes na sua lista: {duplicate_count}."
-                    )
+                    tr.merge_note_some(duplicate_count)
                 };
                 ui.label(
                     RichText::new(merge_note)
@@ -1959,24 +2010,19 @@ impl RemindersApp {
                 );
 
                 ui.add_space(12.0);
-                if widgets::button_full(ui, "Substituir todos os lembretes", ButtonKind::Danger, 42.0)
-                    .clicked()
-                {
+                if widgets::button_full(ui, tr.replace_button, ButtonKind::Danger, 42.0).clicked() {
                     choice = Some(ImportChoice::Replace);
                 }
                 ui.label(
-                    RichText::new(format!(
-                        "Apaga {} da sua lista e usa apenas o conteúdo do backup.",
-                        plural_lembretes(current_count)
-                    ))
-                    .font(theme::regular(12.0))
-                    .color(theme::MUTED),
+                    RichText::new(tr.replace_note(&tr.reminders_count(current_count)))
+                        .font(theme::regular(12.0))
+                        .color(theme::MUTED),
                 );
 
                 ui.add_space(18.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::button_sized(ui, "Cancelar", ButtonKind::Secondary, 38.0, 13.5)
+                        if widgets::button_sized(ui, tr.cancel, ButtonKind::Secondary, 38.0, 13.5)
                             .clicked()
                         {
                             choice = Some(ImportChoice::Cancel);
@@ -2002,9 +2048,14 @@ impl RemindersApp {
             return;
         }
 
+        let tr = self.tr();
         let mut close = false;
         let mut new_autostart: Option<bool> = None;
         let mut new_close_to_tray: Option<bool> = None;
+        let mut new_language: Option<Language> = None;
+        let mut language = self.store.settings.language;
+        let mut remote = self.store.settings.remote.clone();
+        let mut test_channel: Option<Channel> = None;
         let mut do_export = false;
         let mut do_import = false;
         let mut open_repo = false;
@@ -2013,17 +2064,15 @@ impl RemindersApp {
         let autostart_enabled = self.autostart_enabled;
         let close_to_tray = self.store.settings.close_to_tray && tray_available;
         let data_path = self.data_path.clone();
+        let remote_testing = self.remote_testing;
+        let remote_status = self.remote_status.clone();
 
         let response = egui::Modal::new(Id::unique("settings-modal"))
             .frame(modal_frame())
             .backdrop_color(Color32::from_black_alpha(170))
             .show(ctx, |ui| {
                 ui.set_width(560.0);
-                modal_title(
-                    ui,
-                    "Configurações",
-                    "Ajuste como o Reminders Check inicia, roda em segundo plano e guarda seus dados.",
-                );
+                modal_title(ui, tr.settings_title, tr.settings_subtitle);
 
                 let body_max_height = (ctx.content_rect().height() - 190.0).max(220.0);
                 ScrollArea::vertical()
@@ -2031,158 +2080,257 @@ impl RemindersApp {
                     .max_height(body_max_height)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                ui.set_max_width((ui.available_width() - 14.0).max(120.0));
-                widgets::section_label(ui, "INICIALIZAÇÃO E SEGUNDO PLANO");
-                ui.add_space(4.0);
+                        ui.set_max_width((ui.available_width() - 14.0).max(120.0));
+                        widgets::section_label(ui, tr.section_startup);
+                        ui.add_space(4.0);
 
-                setting_row(
-                    ui,
-                    "Iniciar com o computador",
-                    "Abre o Reminders Check minimizado na bandeja ao ligar o computador.",
-                    |ui| {
-                        let mut value = autostart_enabled;
-                        if widgets::toggle(ui, &mut value).changed() {
-                            new_autostart = Some(value);
-                        }
-                    },
-                );
-
-                ui.add_space(8.0);
-                setting_row(
-                    ui,
-                    "Continuar em segundo plano ao fechar",
-                    if tray_available {
-                        "Ao fechar a janela, o app segue ativo na bandeja para avisar dos lembretes. Para encerrar, use “Sair” no menu da bandeja."
-                    } else {
-                        "A bandeja do sistema não está disponível neste ambiente, então o app precisará ser encerrado ao fechar a janela."
-                    },
-                    |ui| {
-                        let mut value = close_to_tray;
-                        let response = widgets::toggle(ui, &mut value);
-                        if response.changed() && tray_available {
-                            new_close_to_tray = Some(value);
-                        }
-                        if !tray_available {
-                            response.on_hover_text("Bandeja do sistema indisponível");
-                        }
-                    },
-                );
-
-                ui.add_space(18.0);
-                widgets::section_label(ui, "SEUS DADOS");
-                ui.add_space(4.0);
-                egui::Frame::new()
-                    .fill(theme::SURFACE_2)
-                    .corner_radius(CornerRadius::same(12))
-                    .inner_margin(Margin::symmetric(14, 12))
-                    .stroke(Stroke::new(1.0, theme::BORDER))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new("Os lembretes ficam salvos neste computador em:")
-                                .font(theme::regular(12.5))
-                                .color(theme::MUTED),
-                        );
-                        ui.add_space(3.0);
-                        ui.add(
-                            Label::new(
-                                RichText::new(data_path.display().to_string())
-                                    .font(theme::medium(12.0))
-                                    .color(theme::TEXT_SOFT),
-                            )
-                            .wrap(),
-                        );
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            if widgets::button_sized(
-                                ui,
-                                "📤  Exportar backup",
-                                ButtonKind::Secondary,
-                                36.0,
-                                13.0,
-                            )
-                            .clicked()
-                            {
-                                do_export = true;
-                            }
-                            if widgets::button_sized(
-                                ui,
-                                "📥  Importar backup",
-                                ButtonKind::Secondary,
-                                36.0,
-                                13.0,
-                            )
-                            .clicked()
-                            {
-                                do_import = true;
+                        setting_row(ui, tr.autostart_title, tr.autostart_desc, |ui| {
+                            let mut value = autostart_enabled;
+                            if widgets::toggle(ui, &mut value, tr.autostart_title).changed() {
+                                new_autostart = Some(value);
                             }
                         });
+
+                        ui.add_space(8.0);
+                        let close_desc = if tray_available {
+                            tr.close_to_tray_desc
+                        } else {
+                            tr.close_to_tray_desc_no_tray
+                        };
+                        setting_row(ui, tr.close_to_tray_title, close_desc, |ui| {
+                            let mut value = close_to_tray;
+                            let response = widgets::toggle(ui, &mut value, tr.close_to_tray_title);
+                            if response.changed() && tray_available {
+                                new_close_to_tray = Some(value);
+                            }
+                            if !tray_available {
+                                response.on_hover_text(tr.tray_unavailable_tip);
+                            }
+                        });
+
+                        ui.add_space(18.0);
+                        widgets::section_label(ui, tr.section_language);
+                        ui.add_space(4.0);
+                        egui::Frame::new()
+                            .fill(theme::SURFACE_2)
+                            .corner_radius(CornerRadius::same(12))
+                            .inner_margin(Margin::symmetric(14, 12))
+                            .stroke(Stroke::new(1.0, theme::BORDER))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(tr.language_title)
+                                        .font(theme::semibold(13.5))
+                                        .color(theme::TEXT),
+                                );
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(tr.language_desc)
+                                            .font(theme::regular(12.0))
+                                            .color(theme::MUTED),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(8.0);
+                                let options: Vec<(Language, &'static str)> = Language::ALL
+                                    .iter()
+                                    .map(|language| {
+                                        let label = match language {
+                                            Language::En => tr.language_en,
+                                            Language::PtBr => tr.language_pt,
+                                            Language::Es => tr.language_es,
+                                        };
+                                        (*language, label)
+                                    })
+                                    .collect();
+                                if widgets::segmented(ui, &options, &mut language) {
+                                    new_language = Some(language);
+                                }
+                            });
+
+                        ui.add_space(18.0);
+                        widgets::section_label(ui, tr.section_notifications);
                         ui.add_space(4.0);
                         ui.add(
                             Label::new(
-                                RichText::new(
-                                    "Use o backup para levar seus lembretes para outro computador ou recuperá-los depois de formatar o PC.",
-                                )
-                                .font(theme::regular(12.0))
-                                .color(theme::MUTED),
+                                RichText::new(tr.notifications_intro)
+                                    .font(theme::regular(12.0))
+                                    .color(theme::MUTED),
                             )
                             .wrap(),
                         );
-                    });
-
-                ui.add_space(18.0);
-                widgets::section_label(ui, "SOBRE");
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Reminders Check")
-                                .font(theme::semibold(15.0))
-                                .color(theme::TEXT),
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "Versão {}  •  Licenciado sob GNU GPL v3.0",
-                                storage::APP_VERSION
-                            ))
-                            .font(theme::regular(12.5))
-                            .color(theme::MUTED),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(
-                                "Lembretes recorrentes que se renovam a cada conferência. Código aberto e gratuito.",
-                            )
-                            .font(theme::regular(12.5))
-                            .color(theme::TEXT_SOFT),
-                        );
                         ui.add_space(8.0);
-                        if widgets::button_sized(
+
+                        let telegram_testing = remote_testing[Channel::Telegram.index()];
+                        let telegram_clicked = remote_card(
                             ui,
-                            "🌐  github.com/Kapie77/Reminders-Check",
-                            ButtonKind::Secondary,
-                            34.0,
-                            12.5,
-                        )
-                        .on_hover_text("Abrir a página do projeto no navegador")
-                        .clicked()
-                        {
-                            open_repo = true;
+                            tr,
+                            tr.telegram_title,
+                            tr.telegram_desc,
+                            &mut remote.telegram.enabled,
+                            telegram_testing,
+                            remote_status[Channel::Telegram.index()].as_ref(),
+                            |ui| {
+                                modal_label(ui, tr.telegram_token_label);
+                                widgets::secret_input(
+                                    ui,
+                                    &mut remote.telegram.bot_token,
+                                    tr.telegram_token_hint,
+                                );
+                                ui.add_space(8.0);
+                                modal_label(ui, tr.telegram_chat_label);
+                                widgets::text_input(
+                                    ui,
+                                    &mut remote.telegram.chat_id,
+                                    tr.telegram_chat_hint,
+                                );
+                            },
+                        );
+                        if telegram_clicked {
+                            test_channel = Some(Channel::Telegram);
                         }
-                    });
-                });
+
+                        ui.add_space(10.0);
+
+                        let discord_testing = remote_testing[Channel::Discord.index()];
+                        let discord_clicked = remote_card(
+                            ui,
+                            tr,
+                            tr.discord_title,
+                            tr.discord_desc,
+                            &mut remote.discord.enabled,
+                            discord_testing,
+                            remote_status[Channel::Discord.index()].as_ref(),
+                            |ui| {
+                                modal_label(ui, tr.discord_webhook_label);
+                                widgets::secret_input(
+                                    ui,
+                                    &mut remote.discord.webhook_url,
+                                    tr.discord_webhook_hint,
+                                );
+                            },
+                        );
+                        if discord_clicked {
+                            test_channel = Some(Channel::Discord);
+                        }
+
+                        ui.add_space(8.0);
+                        ui.add(
+                            Label::new(
+                                RichText::new(format!("🔒  {}", tr.credentials_note))
+                                    .font(theme::regular(11.5))
+                                    .color(theme::FAINT),
+                            )
+                            .wrap(),
+                        );
+
+                        ui.add_space(18.0);
+                        widgets::section_label(ui, tr.section_data);
+                        ui.add_space(4.0);
+                        egui::Frame::new()
+                            .fill(theme::SURFACE_2)
+                            .corner_radius(CornerRadius::same(12))
+                            .inner_margin(Margin::symmetric(14, 12))
+                            .stroke(Stroke::new(1.0, theme::BORDER))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(tr.data_location)
+                                        .font(theme::regular(12.5))
+                                        .color(theme::MUTED),
+                                );
+                                ui.add_space(3.0);
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(data_path.display().to_string())
+                                            .font(theme::medium(12.0))
+                                            .color(theme::TEXT_SOFT),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    if widgets::button_sized(
+                                        ui,
+                                        &format!("📤  {}", tr.export_backup),
+                                        ButtonKind::Secondary,
+                                        36.0,
+                                        13.0,
+                                    )
+                                    .clicked()
+                                    {
+                                        do_export = true;
+                                    }
+                                    if widgets::button_sized(
+                                        ui,
+                                        &format!("📥  {}", tr.import_backup),
+                                        ButtonKind::Secondary,
+                                        36.0,
+                                        13.0,
+                                    )
+                                    .clicked()
+                                    {
+                                        do_import = true;
+                                    }
+                                });
+                                ui.add_space(4.0);
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(tr.backup_hint)
+                                            .font(theme::regular(12.0))
+                                            .color(theme::MUTED),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+
+                        ui.add_space(18.0);
+                        widgets::section_label(ui, tr.section_about);
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new("Reminders Check")
+                                        .font(theme::semibold(15.0))
+                                        .color(theme::TEXT),
+                                );
+                                ui.label(
+                                    RichText::new(tr.about_version(storage::APP_VERSION))
+                                        .font(theme::regular(12.5))
+                                        .color(theme::MUTED),
+                                );
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(tr.about_tagline)
+                                        .font(theme::regular(12.5))
+                                        .color(theme::TEXT_SOFT),
+                                );
+                                ui.add_space(8.0);
+                                if widgets::button_sized(
+                                    ui,
+                                    "🌐  github.com/Kapie77/Reminders-Check",
+                                    ButtonKind::Secondary,
+                                    34.0,
+                                    12.5,
+                                )
+                                .on_hover_text(tr.open_repo_hint)
+                                .clicked()
+                                {
+                                    open_repo = true;
+                                }
+                            });
+                        });
                     });
 
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::button_sized(ui, "Fechar", ButtonKind::Secondary, 40.0, 13.5)
+                        if widgets::button_sized(ui, tr.close, ButtonKind::Secondary, 40.0, 13.5)
                             .clicked()
                         {
                             close = true;
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             ui.label(
-                                RichText::new("As alterações são salvas automaticamente.")
+                                RichText::new(tr.autosave_note)
                                     .font(theme::regular(12.0))
                                     .color(theme::FAINT),
                             );
@@ -2203,6 +2351,38 @@ impl RemindersApp {
         }
         if let Some(value) = new_close_to_tray {
             self.apply_close_to_tray(value);
+        }
+        if let Some(language) = new_language {
+            self.apply_language(ctx, language);
+        }
+        if remote != self.store.settings.remote {
+            let old = &self.store.settings.remote;
+            if remote.telegram.bot_token != old.telegram.bot_token
+                || remote.telegram.chat_id != old.telegram.chat_id
+            {
+                self.remote_status[Channel::Telegram.index()] = None;
+            }
+            if remote.discord.webhook_url != old.discord.webhook_url {
+                self.remote_status[Channel::Discord.index()] = None;
+            }
+            self.store.settings.remote = remote;
+            self.persist();
+        }
+        if let Some(channel) = test_channel {
+            let remote = &self.store.settings.remote;
+            let filled = match channel {
+                Channel::Telegram => {
+                    !remote.telegram.bot_token.trim().is_empty()
+                        && !remote.telegram.chat_id.trim().is_empty()
+                }
+                Channel::Discord => !remote.discord.webhook_url.trim().is_empty(),
+            };
+            if filled {
+                self.spawn_remote_test(ctx, channel);
+            } else {
+                let message = self.tr().test_missing_fields;
+                self.toast(ToastKind::Error, message);
+            }
         }
         if do_export {
             self.settings_open = false;
@@ -2337,20 +2517,77 @@ fn setting_row(ui: &mut Ui, title: &str, description: &str, toggle: impl FnOnce(
         });
 }
 
+/// Cartão de configuração de um canal remoto (Telegram ou Discord).
+/// Devolve `true` quando o botão de enviar teste foi clicado.
+#[allow(clippy::too_many_arguments)]
+fn remote_card(
+    ui: &mut Ui,
+    tr: &Tr,
+    title: &str,
+    description: &str,
+    enabled: &mut bool,
+    testing: bool,
+    status: Option<&Result<(), String>>,
+    fields: impl FnOnce(&mut Ui),
+) -> bool {
+    let mut clicked = false;
+    egui::Frame::new()
+        .fill(theme::SURFACE_2)
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(14, 12))
+        .stroke(Stroke::new(1.0, theme::BORDER))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    widgets::toggle(ui, enabled, title).on_hover_text(tr.enabled_label);
+                    ui.add_space(6.0);
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        ui.label(
+                            RichText::new(title)
+                                .font(theme::semibold(13.5))
+                                .color(theme::TEXT),
+                        );
+                        ui.add(
+                            Label::new(
+                                RichText::new(description)
+                                    .font(theme::regular(12.0))
+                                    .color(theme::MUTED),
+                            )
+                            .wrap(),
+                        );
+                    });
+                });
+            });
+            ui.add_space(8.0);
+            fields(ui);
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let label = if testing { tr.sending } else { tr.send_test };
+                if widgets::button_sized(ui, label, ButtonKind::Secondary, 34.0, 12.5).clicked()
+                    && !testing
+                {
+                    clicked = true;
+                }
+                if !testing {
+                    if let Some(result) = status {
+                        let (text, color) = match result {
+                            Ok(()) => (tr.status_ok.to_string(), theme::SUCCESS),
+                            Err(err) => (tr.status_failed(err), theme::DANGER),
+                        };
+                        ui.add(
+                            Label::new(RichText::new(text).font(theme::regular(12.0)).color(color))
+                                .wrap(),
+                        );
+                    }
+                }
+            });
+        });
+    clicked
+}
+
 // ---------------------------------------------------------------------------
 // Funções auxiliares
 // ---------------------------------------------------------------------------
-
-impl Filter {
-    fn title(self) -> &'static str {
-        match self {
-            Filter::All => "Todos os lembretes",
-            Filter::Due => "Vencidos",
-            Filter::Active => "Ativos",
-            Filter::Paused => "Pausados",
-        }
-    }
-}
 
 fn load_icon_texture(ctx: &Context) -> Option<TextureHandle> {
     let decoded = image::load_from_memory(ICON_PNG).ok()?.to_rgba8();
@@ -2363,13 +2600,13 @@ fn load_icon_texture(ctx: &Context) -> Option<TextureHandle> {
     ))
 }
 
-fn normalize_link(raw: &str) -> Result<String, String> {
+fn normalize_link(raw: &str, tr: &Tr) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(String::new());
     }
     if trimmed.chars().any(|c| c.is_whitespace()) {
-        return Err("O link não pode conter espaços.".to_string());
+        return Err(tr.error_link_spaces.to_string());
     }
     let lower = trimmed.to_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")
@@ -2422,14 +2659,6 @@ fn matches_search(reminder: &Reminder, query: &str) -> bool {
         || reminder.link.to_lowercase().contains(query)
 }
 
-fn plural_lembretes(count: usize) -> String {
-    if count == 1 {
-        "1 lembrete".to_string()
-    } else {
-        format!("{count} lembretes")
-    }
-}
-
 fn capitalize_first(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -2442,75 +2671,46 @@ fn capitalize_first(text: &str) -> String {
     }
 }
 
-fn today_label() -> String {
-    let today = Local::now().date_naive();
-    let weekday = match today.weekday() {
-        Weekday::Mon => "segunda-feira",
-        Weekday::Tue => "terça-feira",
-        Weekday::Wed => "quarta-feira",
-        Weekday::Thu => "quinta-feira",
-        Weekday::Fri => "sexta-feira",
-        Weekday::Sat => "sábado",
-        Weekday::Sun => "domingo",
-    };
-    let month = match today.month() {
-        1 => "janeiro",
-        2 => "fevereiro",
-        3 => "março",
-        4 => "abril",
-        5 => "maio",
-        6 => "junho",
-        7 => "julho",
-        8 => "agosto",
-        9 => "setembro",
-        10 => "outubro",
-        11 => "novembro",
-        _ => "dezembro",
-    };
-    format!("{weekday}, {} de {month}", today.day())
-}
-
-fn portuguese_labels() -> FileDialogLabels {
+fn file_dialog_labels(tr: &Tr) -> FileDialogLabels {
     FileDialogLabels {
-        title_select_directory: "Selecionar pasta".to_string(),
-        title_select_file: "Abrir backup".to_string(),
-        title_select_multiple: "Selecionar arquivos".to_string(),
-        title_save_file: "Salvar backup".to_string(),
-        cancel: "Cancelar".to_string(),
-        overwrite: "Substituir".to_string(),
-        reload: "Atualizar".to_string(),
-        working_directory: "Ir para a pasta de trabalho".to_string(),
-        select_all: "Selecionar tudo".to_string(),
-        show_hidden: "Mostrar ocultos".to_string(),
-        show_system_files: "Mostrar arquivos do sistema".to_string(),
-        heading_pinned: "Fixados".to_string(),
-        heading_places: "Locais".to_string(),
-        heading_devices: "Unidades".to_string(),
-        heading_removable_devices: "Dispositivos removíveis".to_string(),
-        home_dir: "Início".to_string(),
-        desktop_dir: "Área de Trabalho".to_string(),
-        documents_dir: "Documentos".to_string(),
-        downloads_dir: "Downloads".to_string(),
-        audio_dir: "Músicas".to_string(),
-        pictures_dir: "Imagens".to_string(),
-        videos_dir: "Vídeos".to_string(),
-        pin_folder: "Fixar".to_string(),
-        unpin_folder: "Desafixar".to_string(),
-        rename_pinned_folder: "Renomear".to_string(),
-        selected_directory: "Pasta selecionada:".to_string(),
-        selected_file: "Arquivo selecionado:".to_string(),
-        selected_items: "Itens selecionados:".to_string(),
-        file_name: "Nome do arquivo:".to_string(),
-        file_filter_all_files: "Todos os arquivos".to_string(),
-        save_extension_any: "Qualquer".to_string(),
-        open_button: "Abrir".to_string(),
-        save_button: "Salvar".to_string(),
-        cancel_button: "Cancelar".to_string(),
-        overwrite_file_modal_text: "já existe. Deseja substituí-lo?".to_string(),
-        err_empty_folder_name: "O nome da pasta não pode ficar vazio".to_string(),
-        err_empty_file_name: "O nome do arquivo não pode ficar vazio".to_string(),
-        err_directory_exists: "Já existe uma pasta com esse nome".to_string(),
-        err_file_exists: "Já existe um arquivo com esse nome".to_string(),
-        ..Default::default()
+        title_select_directory: tr.fd_title_select_directory.to_string(),
+        title_select_file: tr.fd_title_select_file.to_string(),
+        title_select_multiple: tr.fd_title_select_multiple.to_string(),
+        title_save_file: tr.fd_title_save_file.to_string(),
+        cancel: tr.fd_cancel.to_string(),
+        overwrite: tr.fd_overwrite.to_string(),
+        reload: tr.fd_reload.to_string(),
+        working_directory: tr.fd_working_directory.to_string(),
+        select_all: tr.fd_select_all.to_string(),
+        show_hidden: tr.fd_show_hidden.to_string(),
+        show_system_files: tr.fd_show_system_files.to_string(),
+        heading_pinned: tr.fd_heading_pinned.to_string(),
+        heading_places: tr.fd_heading_places.to_string(),
+        heading_devices: tr.fd_heading_devices.to_string(),
+        heading_removable_devices: tr.fd_heading_removable_devices.to_string(),
+        home_dir: tr.fd_home_dir.to_string(),
+        desktop_dir: tr.fd_desktop_dir.to_string(),
+        documents_dir: tr.fd_documents_dir.to_string(),
+        downloads_dir: tr.fd_downloads_dir.to_string(),
+        audio_dir: tr.fd_audio_dir.to_string(),
+        pictures_dir: tr.fd_pictures_dir.to_string(),
+        videos_dir: tr.fd_videos_dir.to_string(),
+        pin_folder: tr.fd_pin_folder.to_string(),
+        unpin_folder: tr.fd_unpin_folder.to_string(),
+        rename_pinned_folder: tr.fd_rename_pinned_folder.to_string(),
+        selected_directory: tr.fd_selected_directory.to_string(),
+        selected_file: tr.fd_selected_file.to_string(),
+        selected_items: tr.fd_selected_items.to_string(),
+        file_name: tr.fd_file_name.to_string(),
+        file_filter_all_files: tr.fd_file_filter_all_files.to_string(),
+        save_extension_any: tr.fd_save_extension_any.to_string(),
+        open_button: tr.fd_open_button.to_string(),
+        save_button: tr.fd_save_button.to_string(),
+        cancel_button: tr.fd_cancel_button.to_string(),
+        overwrite_file_modal_text: tr.fd_overwrite_file_modal_text.to_string(),
+        err_empty_folder_name: tr.fd_err_empty_folder_name.to_string(),
+        err_empty_file_name: tr.fd_err_empty_file_name.to_string(),
+        err_directory_exists: tr.fd_err_directory_exists.to_string(),
+        err_file_exists: tr.fd_err_file_exists.to_string(),
     }
 }

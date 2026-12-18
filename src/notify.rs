@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
+use crate::i18n::Tr;
+
 /// Ações que o usuário pode disparar diretamente de uma notificação.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotifyAction {
@@ -56,15 +58,16 @@ impl Notifier {
         title: &str,
         body: &str,
         on_action: ActionCallback,
+        tr: &Tr,
     ) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         {
             let _ = (on_action, &self.icon_path);
-            windows_toast::show_reminder(reminder_id, title, body)
+            windows_toast::show_reminder(reminder_id, title, body, tr.toast_done, tr.toast_open)
         }
         #[cfg(target_os = "linux")]
         {
-            let _ = (reminder_id, on_action);
+            let _ = (reminder_id, on_action, tr);
             notify_rust::Notification::new()
                 .appname("Reminders Check")
                 .summary(&format!("⏰ {title}"))
@@ -77,13 +80,13 @@ impl Notifier {
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = (reminder_id, on_action);
+            let _ = (reminder_id, on_action, tr);
             macos::show(title, body)
         }
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         {
-            let _ = (reminder_id, title, body, on_action);
-            Err("Notificações não são suportadas nesta plataforma.".to_string())
+            let _ = (reminder_id, title, body, on_action, tr);
+            Err("Notifications are not supported on this platform.".to_string())
         }
     }
 
@@ -120,7 +123,7 @@ impl Notifier {
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         {
             let _ = (title, body);
-            Err("Notificações não são suportadas nesta plataforma.".to_string())
+            Err("Notifications are not supported on this platform.".to_string())
         }
     }
 }
@@ -182,7 +185,13 @@ mod windows_toast {
             .replace('\'', "&apos;")
     }
 
-    pub fn show_reminder(reminder_id: Uuid, title: &str, body: &str) -> Result<(), String> {
+    pub fn show_reminder(
+        reminder_id: Uuid,
+        title: &str,
+        body: &str,
+        done_label: &str,
+        open_label: &str,
+    ) -> Result<(), String> {
         let xml = format!(
             r#"<toast duration="long" scenario="reminder" activationType="protocol" launch="reminders-check://open">
   <visual>
@@ -193,13 +202,15 @@ mod windows_toast {
     </binding>
   </visual>
   <actions>
-    <action content="Conferido" activationType="protocol" arguments="reminders-check://check/{reminder_id}" />
-    <action content="Abrir" activationType="protocol" arguments="reminders-check://open" />
+    <action content="{done_label}" activationType="protocol" arguments="reminders-check://check/{reminder_id}" />
+    <action content="{open_label}" activationType="protocol" arguments="reminders-check://open" />
   </actions>
   <audio src="ms-winsoundevent:Notification.Reminder" />
 </toast>"#,
             title = escape(title),
             body = escape(body),
+            done_label = escape(done_label),
+            open_label = escape(open_label),
         );
 
         let doc = XmlDocument::new().map_err(|e| e.to_string())?;
@@ -242,7 +253,7 @@ mod macos {
         } else {
             let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
             Err(if err.is_empty() {
-                "osascript falhou".to_string()
+                "osascript failed".to_string()
             } else {
                 err
             })

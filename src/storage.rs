@@ -11,6 +11,7 @@ use chrono::{DateTime, Utc};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Tr;
 use crate::model::{Reminder, Store};
 
 pub const APP_NAME: &str = "Reminders Check";
@@ -35,10 +36,19 @@ pub fn asset_file(name: &str) -> PathBuf {
     data_dir().join(name)
 }
 
+/// Aviso estruturado para ser formatado no idioma ativo da interface.
+pub enum LoadWarning {
+    Corrupt {
+        detail: String,
+        backup: Option<PathBuf>,
+    },
+    ReadError(String),
+}
+
 /// Resultado do carregamento: o store e um possível aviso para o usuário.
 pub struct LoadOutcome {
     pub store: Store,
-    pub warning: Option<String>,
+    pub warning: Option<LoadWarning>,
 }
 
 /// Carrega os dados do disco. Um arquivo corrompido é preservado como backup
@@ -47,7 +57,8 @@ pub fn load(path: &Path) -> LoadOutcome {
     match fs::read_to_string(path) {
         Ok(text) => match serde_json::from_str::<Store>(&text) {
             Ok(mut store) => {
-                sanitize_reminders(&mut store.reminders);
+                let tr = store.settings.language.tr();
+                sanitize_reminders(&mut store.reminders, tr);
                 LoadOutcome {
                     store,
                     warning: None,
@@ -57,12 +68,10 @@ pub fn load(path: &Path) -> LoadOutcome {
                 let backup = preserve_corrupt_file(path);
                 LoadOutcome {
                     store: Store::default(),
-                    warning: Some(format!(
-                        "O arquivo de dados estava corrompido ({err}). Uma cópia foi guardada em {} e o app começou vazio.",
-                        backup
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_else(|| "backup local".to_string())
-                    )),
+                    warning: Some(LoadWarning::Corrupt {
+                        detail: err.to_string(),
+                        backup,
+                    }),
                 }
             }
         },
@@ -72,24 +81,24 @@ pub fn load(path: &Path) -> LoadOutcome {
         },
         Err(err) => LoadOutcome {
             store: Store::default(),
-            warning: Some(format!("Não foi possível ler os dados salvos: {err}")),
+            warning: Some(LoadWarning::ReadError(err.to_string())),
         },
     }
 }
 
 fn preserve_corrupt_file(path: &Path) -> Option<PathBuf> {
     let stamp = Utc::now().format("%Y%m%d-%H%M%S");
-    let backup = path.with_file_name(format!("reminders.corrompido-{stamp}.json"));
+    let backup = path.with_file_name(format!("reminders.corrupted-{stamp}.json"));
     fs::copy(path, &backup).ok()?;
     Some(backup)
 }
 
 /// Garante que dados importados ou antigos sejam válidos.
-pub fn sanitize_reminders(reminders: &mut [Reminder]) {
+pub fn sanitize_reminders(reminders: &mut [Reminder], tr: &Tr) {
     for r in reminders {
         r.title = r.title.trim().to_string();
         if r.title.is_empty() {
-            r.title = "Sem título".to_string();
+            r.title = tr.untitled_reminder.to_string();
         }
         r.notes = r.notes.trim().to_string();
         r.link = r.link.trim().to_string();
@@ -140,33 +149,31 @@ pub fn export_backup(store: &Store, path: &Path) -> Result<usize, String> {
     };
     let mut json = serde_json::to_string_pretty(&backup).map_err(|e| e.to_string())?;
     json.push('\n');
-    fs::write(path, json).map_err(|e| format!("Falha ao gravar o arquivo: {e}"))?;
+    fs::write(path, json).map_err(|e| e.to_string())?;
     Ok(backup.reminders.len())
 }
 
 /// Lê um backup exportado pelo Reminders Check. Aceita também:
 /// - um `Store` completo (arquivo interno `reminders.json`);
 /// - uma lista simples de lembretes.
-pub fn import_backup(path: &Path) -> Result<Vec<Reminder>, String> {
-    let text =
-        fs::read_to_string(path).map_err(|e| format!("Não foi possível ler o arquivo: {e}"))?;
+pub fn import_backup(path: &Path, tr: &Tr) -> Result<Vec<Reminder>, String> {
+    let text = fs::read_to_string(path).map_err(|e| tr.import_read_failed(&e.to_string()))?;
     let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|_| "O arquivo não é um JSON válido.".to_string())?;
+        serde_json::from_str(&text).map_err(|_| tr.import_invalid_json.to_string())?;
 
     let mut reminders: Vec<Reminder> = if let Some(list) = value.get("reminders") {
         serde_json::from_value(list.clone())
-            .map_err(|e| format!("O arquivo não contém lembretes válidos: {e}"))?
+            .map_err(|e| tr.import_invalid_reminders(&e.to_string()))?
     } else if value.is_array() {
-        serde_json::from_value(value)
-            .map_err(|e| format!("O arquivo não contém lembretes válidos: {e}"))?
+        serde_json::from_value(value).map_err(|e| tr.import_invalid_reminders(&e.to_string()))?
     } else {
-        return Err("Este arquivo não parece ser um backup do Reminders Check.".to_string());
+        return Err(tr.import_not_backup.to_string());
     };
 
     if reminders.len() > 10_000 {
-        return Err("O arquivo contém lembretes demais.".to_string());
+        return Err(tr.import_too_many.to_string());
     }
-    sanitize_reminders(&mut reminders);
+    sanitize_reminders(&mut reminders, tr);
     Ok(reminders)
 }
 
@@ -189,6 +196,7 @@ pub fn merge_reminders(current: &mut Vec<Reminder>, incoming: Vec<Reminder>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Language;
     use crate::model::IntervalUnit;
     use chrono::Utc;
 
@@ -248,7 +256,7 @@ mod tests {
         let n = export_backup(&store, &path).unwrap();
         assert_eq!(n, 2);
 
-        let imported = import_backup(&path).unwrap();
+        let imported = import_backup(&path, Language::En.tr()).unwrap();
         assert_eq!(imported.len(), 2);
 
         let mut current = vec![imported[0].clone()];
@@ -258,7 +266,10 @@ mod tests {
         // Também aceita uma lista simples.
         let list_path = temp_path("list.json");
         fs::write(&list_path, serde_json::to_string(&store.reminders).unwrap()).unwrap();
-        assert_eq!(import_backup(&list_path).unwrap().len(), 2);
+        assert_eq!(
+            import_backup(&list_path, Language::En.tr()).unwrap().len(),
+            2
+        );
 
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
