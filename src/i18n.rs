@@ -1312,6 +1312,80 @@ impl Tr {
         }
     }
 
+    pub fn free_games_active_count(&self, n: usize) -> String {
+        let word = match (self.lang, n == 1) {
+            (Language::En, true) => "offer",
+            (Language::En, false) => "offers",
+            (Language::PtBr, true) => "oferta",
+            (Language::PtBr, false) => "ofertas",
+            (Language::Es, true) => "oferta",
+            (Language::Es, false) => "ofertas",
+        };
+        format!("{n} {word}")
+    }
+
+    pub fn free_games_popup_more(&self, n: usize) -> String {
+        match (self.lang, n == 1) {
+            (Language::En, true) => "1 more new offer waiting".to_string(),
+            (Language::En, false) => format!("{n} more new offers waiting"),
+            (Language::PtBr, true) => "Mais 1 oferta nova aguardando".to_string(),
+            (Language::PtBr, false) => format!("Mais {n} ofertas novas aguardando"),
+            (Language::Es, true) => "1 oferta nueva más esperando".to_string(),
+            (Language::Es, false) => format!("{n} ofertas nuevas más esperando"),
+        }
+    }
+
+    pub fn free_games_last_checked_line(&self, time: &str) -> String {
+        format!("{}: {time}", self.free_games_last_checked)
+    }
+
+    pub fn free_game_alert_title(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("🎁 Free game: {title}"),
+            Language::PtBr => format!("🎁 Jogo grátis: {title}"),
+            Language::Es => format!("🎁 Juego gratis: {title}"),
+        }
+    }
+
+    pub fn free_game_toast(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("Free game: {title}"),
+            Language::PtBr => format!("Jogo grátis: {title}"),
+            Language::Es => format!("Juego gratis: {title}"),
+        }
+    }
+
+    pub fn free_game_details_line(
+        &self,
+        store: &str,
+        kind: &str,
+        worth: Option<&str>,
+        ends: Option<&str>,
+    ) -> String {
+        let mut parts = vec![store.to_string(), kind.to_string()];
+        if let Some(worth) = worth {
+            parts.push(worth.to_string());
+        }
+        if let Some(ends) = ends {
+            parts.push(format!("{} {ends}", self.free_games_ends_label));
+        }
+        parts.join(" · ")
+    }
+
+    pub fn free_game_remote_text(
+        &self,
+        title: &str,
+        store: &str,
+        kind: &str,
+        worth: Option<&str>,
+        ends: Option<&str>,
+        url: &str,
+    ) -> String {
+        let header = self.free_game_alert_title(title);
+        let details = self.free_game_details_line(store, kind, worth, ends);
+        format!("{header}\n{details}\n\n🔗 {url}")
+    }
+
     pub fn event_source(&self, source: Option<&str>) -> Option<String> {
         match source {
             Some("western") => Some(self.builtin_western_name.to_string()),
@@ -1325,11 +1399,13 @@ impl Tr {
 
 define_tr! {
     // ----- Barra lateral / navegação -----
-    app_tagline: "Reminders & calendar", "Lembretes e calendário", "Recordatorios y calendario";
+    app_tagline: "Reminders, calendar & free games", "Lembretes, calendário e jogos grátis", "Recordatorios, calendario y juegos gratis";
     new_reminder: "New reminder", "Novo lembrete", "Nuevo recordatorio";
     new_event: "New event", "Novo evento", "Nuevo evento";
     section_calendar: "CALENDAR", "CALENDÁRIO", "CALENDARIO";
     section_reminders: "REMINDERS", "LEMBRETES", "RECORDATORIOS";
+    section_free_games: "FREE GAMES", "JOGOS GRÁTIS", "JUEGOS GRATIS";
+    nav_free_games: "Offers", "Ofertas", "Ofertas";
     nav_month: "Month", "Mês", "Mes";
     nav_calendars: "Calendars", "Calendários", "Calendarios";
     every_year: "Every year", "Todo ano", "Cada año";
@@ -1413,7 +1489,7 @@ define_tr! {
 
     // ----- Configurações -----
     settings_title: "Settings", "Configurações", "Configuración";
-    settings_subtitle: "Adjust appearance, language, startup, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, inicialização, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, inicio, notificaciones remotas y dónde se guardan tus datos.";
+    settings_subtitle: "Adjust appearance, language, startup, free game alerts, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, inicialização, alertas de jogos grátis, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, inicio, alertas de juegos gratis, notificaciones remotas y dónde se guardan tus datos.";
     section_startup: "STARTUP & BACKGROUND", "INICIALIZAÇÃO E SEGUNDO PLANO", "INICIO Y SEGUNDO PLANO";
     autostart_title: "Start with the computer", "Iniciar com o computador", "Iniciar con el equipo";
     autostart_desc: "Opens Reminders Check minimized in the tray when you turn on the computer.", "Abre o Reminders Check minimizado na bandeja ao ligar o computador.", "Abre Reminders Check minimizado en la bandeja al encender el equipo.";
@@ -1433,7 +1509,7 @@ define_tr! {
     language_pt: "Português (Brasil)", "Português (Brasil)", "Português (Brasil)";
     language_es: "Español", "Español", "Español";
     section_notifications: "REMOTE NOTIFICATIONS", "NOTIFICAÇÕES REMOTAS", "NOTIFICACIONES REMOTAS";
-    notifications_intro: "Get alerts on your phone or another device when a reminder is due. Messages are sent only when a reminder fires, respecting the repeat schedule.", "Receba avisos no celular ou em outro dispositivo quando um lembrete vencer. As mensagens são enviadas só quando um lembrete dispara, respeitando as repetições.", "Recibe avisos en tu teléfono u otro dispositivo cuando venza un recordatorio. Los mensajes se envían solo cuando se dispara un recordatorio, respetando las repeticiones.";
+    notifications_intro: "Get alerts on your phone or another device when a reminder is due or a new free game appears (if Free Games alerts are enabled). Messages are sent only when something fires.", "Receba avisos no celular ou em outro dispositivo quando um lembrete vencer ou um novo jogo grátis aparecer (se os alertas de Jogos Grátis estiverem ativados). As mensagens são enviadas só quando algo dispara.", "Recibe avisos en tu teléfono u otro dispositivo cuando venza un recordatorio o aparezca un nuevo juego gratis (si los alertas de Juegos Gratis están activados). Los mensajes se envían solo cuando algo se dispara.";
     telegram_title: "Telegram", "Telegram", "Telegram";
     telegram_desc: "Create a bot with @BotFather and send messages to your chat.", "Crie um bot com o @BotFather e envie mensagens para o seu chat.", "Crea un bot con @BotFather y envía mensajes a tu chat.";
     telegram_token_label: "Bot token", "Token do bot", "Token del bot";
@@ -1625,6 +1701,36 @@ define_tr! {
     pack_finados_desc: "A day to remember and honor those who have passed away.", "Dia para lembrar e homenagear quem já partiu.", "Día para recordar y honrar a quienes ya partieron.";
     pack_republic_title: "Republic Proclamation Day", "Proclamação da República", "Día de la Proclamación de la República";
     pack_republic_desc: "National holiday celebrating the proclamation of the Brazilian Republic.", "Feriado nacional que celebra a proclamação da República no Brasil.", "Feriado nacional que celebra la proclamación de la República en Brasil.";
+
+    // ----- Free Games -----
+    free_games_title: "Free Games", "Jogos Grátis", "Juegos Gratis";
+    free_games_subtitle: "Free games, early access and key giveaways from Epic Games, Steam, GOG and other stores.", "Jogos grátis, acesso antecipado e sorteios de chaves da Epic Games, Steam, GOG e outras lojas.", "Juegos gratis, acceso anticipado y sorteos de claves de Epic Games, Steam, GOG y otras tiendas.";
+    free_games_alerts_title: "Free game alerts", "Alertas de jogos grátis", "Alertas de juegos gratis";
+    free_games_alerts_desc: "When enabled, the app checks for new offers every 15 minutes and alerts you here, through system notifications and through the remote channels you configured.", "Quando ativado, o app verifica novas ofertas a cada 15 minutos e avisa você aqui, nas notificações do sistema e nos canais remotos que você configurou.", "Cuando está activado, la app comprueba nuevas ofertas cada 15 minutos y te avisa aquí, en las notificaciones del sistema y en los canales remotos que configuraste.";
+    free_games_alerts_on: "Free game alerts enabled. Current offers were recorded and you will be alerted when a new one appears.", "Alertas de jogos grátis ativados. As ofertas atuais foram registradas e você será avisado quando uma nova aparecer.", "Alertas de juegos gratis activados. Las ofertas actuales quedaron registradas y te avisaremos cuando aparezca una nueva.";
+    free_games_alerts_off: "Free game alerts disabled.", "Alertas de jogos grátis desativados.", "Alertas de juegos gratis desactivados.";
+    free_games_auto_note: "Offers are checked automatically every 15 minutes while the app is running, including in the background.", "As ofertas são verificadas automaticamente a cada 15 minutos enquanto o app estiver rodando, inclusive em segundo plano.", "Las ofertas se comprueban automáticamente cada 15 minutos mientras la app esté abierta, incluso en segundo plano.";
+    free_games_sources_note: "Sources: GamerPower and the official Epic Games Store feed. Claiming may require a free account on the store.", "Fontes: GamerPower e o feed oficial da Epic Games Store. Resgatar pode exigir uma conta gratuita na loja.", "Fuentes: GamerPower y el feed oficial de Epic Games Store. Canjear puede requerir una cuenta gratuita en la tienda.";
+    free_games_refresh: "Refresh", "Atualizar", "Actualizar";
+    free_games_refreshing: "Checking...", "Verificando...", "Comprobando...";
+    free_games_last_checked: "Last checked", "Última verificação", "Última comprobación";
+    free_games_never_checked: "Not checked yet", "Ainda não verificado", "Aún no comprobado";
+    free_games_fetch_failed: "Could not check for free games right now. The app will try again automatically.", "Não foi possível verificar os jogos grátis agora. O app vai tentar de novo automaticamente.", "No se pudieron comprobar los juegos gratis ahora. La app lo intentará de nuevo automáticamente.";
+    free_games_active_section: "ACTIVE OFFERS", "OFERTAS ATIVAS", "OFERTAS ACTIVAS";
+    free_games_upcoming_section: "UPCOMING", "EM BREVE", "PRÓXIMAMENTE";
+    free_games_empty_title: "No free offers right now", "Nenhuma oferta grátis no momento", "No hay ofertas gratis ahora";
+    free_games_empty_body: "When a store gives away a game, early access or key, it will show up here. You can also click Refresh to check again.", "Quando uma loja liberar um jogo, acesso antecipado ou chave, ele aparece aqui. Você também pode clicar em Atualizar para verificar de novo.", "Cuando una tienda regale un juego, acceso anticipado o clave, aparecerá aquí. También puedes hacer clic en Actualizar para comprobar de nuevo.";
+    free_games_loading: "Checking offers...", "Verificando ofertas...", "Comprobando ofertas...";
+    free_games_load_hint: "The first check may take a few seconds.", "A primeira verificação pode levar alguns segundos.", "La primera comprobación puede tardar unos segundos.";
+    free_games_open_offer: "Open offer", "Abrir oferta", "Abrir oferta";
+    free_games_free_label: "FREE", "GRÁTIS", "GRATIS";
+    free_games_ends_label: "Ends", "Termina", "Termina";
+    free_games_starts_label: "Starts", "Começa", "Empieza";
+    free_games_no_end: "No end date", "Sem data de término", "Sin fecha de fin";
+    free_games_kind_game: "Game", "Jogo", "Juego";
+    free_games_kind_early_access: "Early Access", "Acesso Antecipado", "Acceso Anticipado";
+    free_games_kind_key: "Key giveaway", "Sorteio de chave", "Sorteo de clave";
+    free_games_popup_badge: "Free game", "Jogo grátis", "Juego gratis";
 
     // ----- Diálogos de arquivo -----
     fd_title_select_directory: "Select folder", "Selecionar pasta", "Seleccionar carpeta";

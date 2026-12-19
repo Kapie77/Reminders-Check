@@ -485,6 +485,20 @@ pub struct RemoteSettings {
     pub discord: DiscordSettings,
 }
 
+/// Configurações do recurso "Free Games" (alertas de jogos grátis).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct FreeGamesSettings {
+    /// O usuário ativou os alertas de jogos grátis.
+    #[serde(default)]
+    pub enabled: bool,
+    /// A primeira verificação já registrou as ofertas existentes sem alertar.
+    #[serde(default)]
+    pub initialized: bool,
+    /// Ofertas já vistas (ids no formato `gamerpower:123` / `epic:abc`).
+    #[serde(default)]
+    pub seen: Vec<String>,
+}
+
 /// Configurações persistidas do aplicativo.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -509,6 +523,9 @@ pub struct Settings {
     /// Se o calendário padrão já foi ativado automaticamente na primeira execução.
     #[serde(default)]
     pub calendar_seeded: bool,
+    /// Alertas de jogos grátis.
+    #[serde(default)]
+    pub free_games: FreeGamesSettings,
 }
 
 impl Default for Settings {
@@ -521,6 +538,7 @@ impl Default for Settings {
             theme: ThemeMode::Dark,
             remote: RemoteSettings::default(),
             calendar_seeded: false,
+            free_games: FreeGamesSettings::default(),
         }
     }
 }

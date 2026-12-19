@@ -62,6 +62,7 @@ pub fn load(path: &Path) -> LoadOutcome {
                 let tr = store.settings.language.tr();
                 sanitize_reminders(&mut store.reminders, tr);
                 sanitize_calendar_events(&mut store.calendar_events, tr);
+                crate::freegames::sanitize_settings(&mut store.settings.free_games);
                 LoadOutcome {
                     store,
                     warning: None,

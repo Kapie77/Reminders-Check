@@ -8,6 +8,7 @@
 mod app;
 mod autostart;
 mod calendar;
+mod freegames;
 mod i18n;
 mod instance;
 mod model;

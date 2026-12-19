@@ -202,7 +202,7 @@ pub fn nav_section(
     expanded: bool,
     active: bool,
 ) -> Response {
-    let height = 32.0;
+    let height = 30.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
@@ -271,7 +271,7 @@ fn nav_item_indented(
     danger: bool,
     indent: f32,
 ) -> Response {
-    let height = 38.0;
+    let height = 36.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
@@ -382,7 +382,7 @@ fn nav_item_indented(
 
 /// Botão de rodapé da barra lateral (alinhado à esquerda).
 pub fn side_button(ui: &mut Ui, glyph: &str, label: &str, danger: bool) -> Response {
-    let height = 36.0;
+    let height = 34.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
