@@ -1,8 +1,10 @@
 # Reminders Check
 
-**Lembretes recorrentes que se renovam a cada conferência.**
+**Lembretes recorrentes que se renovam a cada conferência — e um calendário anual.**
 
 Anote tarefas que precisam ser feitas de tempos em tempos — como *entrar na conta de e-mail a cada 6 meses* ou *fazer backup do PC todo mês*. Quando o prazo chega, o Reminders Check avisa com uma notificação do sistema (e, opcionalmente, pelo Telegram ou Discord). Depois de fazer, clique em **Conferido** e a contagem recomeça a partir de agora.
+
+Ele também inclui uma tela de **Calendário** separada, com eventos anuais: aniversários, feriados e datas especiais abrem um popup todo ano no dia e horário programados, com descrição e imagem opcionais. Ative calendários prontos, importe os seus de um arquivo JSON/ICS ou de uma URL e gerencie todos os eventos em um só lugar.
 
 Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher da Epic Games) e claro, inglês como idioma padrão (além de português e espanhol) e dados 100% locais.
 
@@ -10,25 +12,33 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 
 ## Funcionalidades
 
+- **Calendário anual (tela inicial)**: grade mensal totalmente separada dos lembretes. Os eventos se repetem todo ano no mês e dia deles, no horário programado, e abrem um popup com título, descrição e imagem opcional. Eventos baseados na Páscoa acompanham a data móvel automaticamente, e 29 de fevereiro cai em 28 de fevereiro em anos não bissextos.
+- **Calendários prontos**: ative com um clique o **Calendário Ocidental** (Ano Novo, Dia de São Valentim, Páscoa, Halloween e Natal) ou os **Feriados do Brasil** (feriados nacionais, incluindo Páscoa e Natal). Cada um traz títulos, descrições e ilustrações no idioma escolhido; ao ativar um segundo pacote, feriados que já estão no seu calendário são ignorados.
+- **Importar e exportar calendários**: importe eventos de um arquivo local **JSON** ou **ICS** ou de uma **URL** da internet, escolhendo mesclar apenas os novos ou substituir todos os eventos. Exporte todos os seus eventos em um arquivo JSON de calendário.
+- **Ícones dos canais e explicações claras**: os cartões do Telegram e do Discord mostram seus ícones, e as Configurações explicam em inglês, português e espanhol por que o **WhatsApp** e o **Signal** não têm suporte.
 - **Lembretes recorrentes** com intervalo em dias, semanas, meses ou anos.
 - **Conferido reinicia o ciclo** a partir do momento do clique e mostra quando será o próximo aviso.
 - **Avisos repetidos até você conferir**: defina de quanto em quanto tempo o aviso se repete e quantas vezes (ex.: a cada 15 minutos, mais 3 vezes).
 - **Notificações nativas**: no Windows, um toast com os botões **Conferido** e **Abrir** — dá para marcar o lembrete como resolvido direto na notificação, sem abrir a janela.
 - **Notificações remotas**: receba os avisos de vencimento no celular ou em outro dispositivo pelo **Telegram** (Bot API) ou pelo **Discord** (webhook). As mensagens são enviadas automaticamente em segundo plano, somente quando um lembrete dispara, respeitando as repetições. Há instruções passo a passo de configuração dentro das Configurações.
 - **Temas escuro e claro**: escolha **Escuro** (padrão, inspirado no launcher da Epic Games) ou **Claro** nas Configurações. A mudança é aplicada na hora e fica salva com as suas configurações.
-- **Idiomas**: o inglês é o idioma padrão da interface; você pode mudar para **Português (Brasil)** ou **Español** a qualquer momento nas Configurações. O app, o menu da bandeja, as notificações, os diálogos, os toasts e os formatos de data mudam na hora.
-- **Segundo plano e bandeja do sistema por padrão**: ao fechar a janela, o app continua rodando na bandeja para avisar dos lembretes. O menu da bandeja tem *Abrir*, *Novo lembrete* e *Sair*, e um clique esquerdo no ícone traz a janela de volta.
+- **Idiomas**: o inglês é o idioma padrão da interface; você pode mudar para **Português (Brasil)** ou **Español** a qualquer momento nas Configurações. O app, o menu da bandeja, as notificações, os diálogos, os toasts, os nomes dos calendários e os formatos de data mudam na hora.
+- **Segundo plano e bandeja do sistema por padrão**: ao fechar a janela, o app continua rodando na bandeja para avisar dos lembretes e dos eventos do calendário. O menu da bandeja tem *Abrir*, *Novo lembrete* e *Sair*, e um clique esquerdo no ícone traz a janela de volta.
 - **Iniciar com o computador por padrão**: o app abre minimizado na bandeja junto com o sistema. A cada execução, o caminho do executável no item de inicialização automática é atualizado.
 - **Instância única**: abrir o executável de novo traz a janela da instância que já está rodando; nunca ficam duas bandejas abertas.
-- **Backup em JSON**: exporte e importe seus lembretes para levar para outro computador ou recuperar depois de formatar. Na importação, escolha **mesclar** (adiciona só os novos, sem duplicar) ou **substituir**.
-- **Organização**: busca, filtros *Todos / Vencidos / Ativos / Pausados*, pausar e retomar, editar, excluir com confirmação, link clicável, barra de progresso do ciclo e contagem regressiva.
-- **Dados locais**: tudo fica salvo no seu computador. O único tráfego de saída é para o Telegram/Discord, e somente se você ativar esses canais.
+- **Backup em JSON**: exporte e importe seus lembretes **e eventos do calendário** para levar para outro computador ou recuperar depois de formatar. Na importação, escolha **mesclar** (adiciona só os itens novos, sem duplicar) ou **substituir**.
+- **Organização**: grupos recolhíveis **Calendário** e **Lembretes** na barra lateral; busca, filtros *Todos / Vencidos / Ativos / Pausados*, pausar e retomar, editar, excluir com confirmação, link clicável, barra de progresso do ciclo e contagem regressiva.
+- **Dados locais**: tudo fica salvo no seu computador. O único tráfego de saída é para o Telegram/Discord (somente se você ativar esses canais) e para URLs de calendário que você pedir para importar.
 
 ## Capturas de tela
 
-| Lista de lembretes (tema Escuro) | Novo lembrete |
+| Calendário (tema Escuro) | Lembretes |
 | --- | --- |
-| ![Lista de lembretes](docs/screenshot-main.png) | ![Novo lembrete](docs/screenshot-editor.png) |
+| ![Calendário](docs/screenshot-main.png) | ![Lembretes](docs/screenshot-reminders.png) |
+| **Gerenciador de calendários** | **Novo evento do calendário** |
+| ![Gerenciador de calendários](docs/screenshot-calendars.png) | ![Novo evento do calendário](docs/screenshot-event-editor.png) |
+| **Popup de evento do calendário** | **Novo lembrete** |
+| ![Popup de evento do calendário](docs/screenshot-calendar-popup.png) | ![Novo lembrete](docs/screenshot-editor.png) |
 | **Configurações** | **Notificação do Windows** |
 | ![Configurações](docs/screenshot-settings.png) | ![Notificação do Windows](docs/screenshot-notification.png) |
 | **Tema claro** | **Configurações no tema claro** |
@@ -38,9 +48,83 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 
 ![Configurações de notificações remotas](docs/screenshot-remote.png)
 
+### Por que WhatsApp e Signal não têm suporte
+
+![Cartões de explicação do WhatsApp e do Signal](docs/screenshot-unsupported.png)
+
 ### Tutorial de configuração do Telegram
 
 ![Tutorial de configuração do Telegram](docs/screenshot-tutorial.png)
+
+## Calendário
+
+A tela de **Calendário** é a primeira ao abrir o app e fica no seu próprio grupo da barra lateral, separada dos lembretes:
+
+- **Calendário → Mês**: grade mensal (começando na segunda-feira) com etiquetas de eventos em cada data. Clique em um dia para ver os eventos no painel lateral, dê um clique duplo no dia (ou use **Novo evento neste dia**) para criar um evento naquela data, e use as setas ou **Hoje** para navegar.
+- **Calendário → Calendários**: ative ou remova calendários prontos, importe calendários de uma URL ou arquivo, exporte seus eventos e edite ou exclua qualquer evento em **Meus eventos**.
+
+### Eventos
+
+Cada evento se repete **todo ano** no mês e dia dele, na hora e minuto programados:
+
+- **Título**, **descrição** opcional e **imagem** opcional (PNG ou JPEG; imagens grandes são redimensionadas automaticamente para no máximo 900 px e guardadas dentro do seu arquivo de dados).
+- **Eventos baseados na Páscoa** (data móvel) são suportados, por exemplo Domingo de Páscoa ou Páscoa + 60 dias. Ao editar um evento você pode trocá-lo para uma data fixa a qualquer momento.
+- Quando chegam o dia e o horário programados, o app mostra um popup dentro do app (com imagem, título, data, hora e descrição), envia uma notificação nativa e traz a janela para frente. O botão **Abrir no calendário** vai direto para aquela data. Cada evento dispara uma vez por ano.
+- Exemplo: um evento em 25 de dezembro às 09:00 com o título *Natal*, a descrição *Hoje é Natal. Feliz Natal!* e uma ilustração abre todo ano em 25 de dezembro às 09:00.
+
+### Calendários prontos
+
+| Calendário | Eventos |
+| --- | --- |
+| **Calendário Ocidental** | Ano Novo (1º de jan, 00:00), Dia de São Valentim (14 de fev, 09:00), Páscoa (móvel, 09:00), Halloween (31 de out, 09:00), Natal (25 de dez, 09:00) |
+| **Feriados do Brasil** | Ano Novo, Páscoa, Tiradentes (21 de abr), Independência (7 de set), Nossa Senhora Aparecida (12 de out), Finados (2 de nov), Proclamação da República (15 de nov), Natal |
+
+Na primeira execução da versão 1.3.0 (ou ao abrir dados antigos sem eventos de calendário), o Calendário Ocidental é ativado automaticamente. Cada pacote pode ser removido depois sem afetar os seus próprios eventos.
+
+### Importar calendários
+
+- **Da internet**: cole uma URL `http://` ou `https://` de um calendário JSON ou ICS. O app conecta com timeout de 10 segundos (25 segundos no total), aceita até 2 MB e nunca mostra a URL em mensagens de erro.
+- **De um arquivo**: escolha um arquivo local `.json` ou `.ics`.
+- Antes de importar, uma prévia mostra o nome do calendário, quantos eventos foram encontrados e quantos são novos; escolha **Mesclar com os atuais** (adiciona apenas eventos que ainda não estão no seu calendário, comparando pelo identificador) ou **Substituir todos os eventos**.
+
+Formatos aceitos:
+
+- **JSON** — um arquivo de calendário exportado pelo app ou um objeto flexível com um array `events`. Cada evento aceita `title` (ou `name`/`summary`), `description` (ou `notes`), `month` + `day`, ou `date` (`"MM-DD"`, `"YYYY-MM-DD"` ou `"DD/MM/YYYY"`), `hour`/`minute` (ou `time: "HH:MM"`), `easter_offset` e uma `image` opcional em data URL.
+- **ICS** — entradas `VEVENT` com `SUMMARY`, `DESCRIPTION`, `DTSTART` e `RRULE`. Eventos anuais (ou sem `RRULE`) são importados; eventos de dia inteiro usam 09:00 por padrão. Eventos com outras frequências (como semanal) são ignorados. `X-WR-CALNAME` é usado como nome do calendário.
+
+```json
+{
+  "name": "Meu calendário",
+  "events": [
+    {
+      "title": "Aniversário da mãe",
+      "description": "Ligar e desejar feliz aniversário!",
+      "date": "05-12",
+      "time": "09:00"
+    },
+    {
+      "title": "Páscoa",
+      "easter_offset": 0,
+      "time": "09:00"
+    }
+  ]
+}
+```
+
+### Exportar eventos do calendário
+
+**Exportar meus eventos** na tela de Calendários grava um arquivo JSON legível que pode ser importado de novo pelo app ou editado à mão:
+
+```json
+{
+  "app": "Reminders Check",
+  "format": 1,
+  "kind": "calendar",
+  "exported_at": "2026-12-19T18:00:00Z",
+  "name": "Calendário",
+  "events": [ ... ]
+}
+```
 
 ## Como funciona
 
@@ -78,9 +162,9 @@ A mudança é aplicada imediatamente em toda a interface, no menu da bandeja, no
 
 O Reminders Check pode enviar uma mensagem de alerta sempre que um lembrete dispara (o primeiro aviso e cada repetição) para um ou para os dois canais abaixo. O envio acontece em uma thread em segundo plano, então a interface nunca trava.
 
-> **Observação:** as notificações remotas são apenas de alerta (mão única). Marcar o lembrete como conferido continua sendo feito no app ou na notificação do sistema. O WhatsApp ainda não está incluído nesta versão.
+> **Observação:** as notificações remotas são apenas de alerta (mão única). Marcar o lembrete como conferido continua sendo feito no app ou na notificação do sistema. O WhatsApp e o Signal não têm suporte — veja [WhatsApp](#whatsapp-sem-suporte) e [Signal](#signal-sem-suporte) abaixo e os cartões de explicação dentro do app em **Configurações → Notificações remotas**.
 
-Cada cartão de notificação remota em **Configurações → Notificações remotas** tem um botão **📖 Como configurar** que abre as mesmas instruções passo a passo abaixo, em inglês, português ou espanhol.
+Cada cartão de notificação remota em **Configurações → Notificações remotas** tem o ícone do canal e um botão **Como configurar** que abre as mesmas instruções passo a passo abaixo, em inglês, português ou espanhol.
 
 ### Telegram
 
@@ -116,9 +200,15 @@ Cada cartão de notificação remota em **Configurações → Notificações rem
 
 Somente URLs `https://` hospedadas em domínios do Discord (`discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com`) são aceitas. As mensagens são cortadas para caber no limite de 2000 caracteres do Discord e as menções são desativadas.
 
-### Signal
+### WhatsApp (sem suporte)
 
-O Signal não tem uma API oficial de bots. Para dar suporte seria preciso usar uma ponte auto-hospedada como o `signal-cli`, vinculada a um número de telefone, então o Signal não está incluído nesta versão.
+O WhatsApp não oferece uma API gratuita e aberta para contas pessoais. Mensagens automáticas oficiais exigem a **Plataforma WhatsApp Business (Meta)**, com conta comercial verificada e modelos de mensagem pagos. Bibliotecas não oficiais que conectam um número pessoal violam os termos do WhatsApp e podem levar ao banimento do número. Por isso, o Reminders Check não inclui o WhatsApp.
+
+### Signal (sem suporte)
+
+O Signal não tem uma API oficial de bots para enviar mensagens automáticas. A única forma de automatizar uma conta do Signal é hospedar por conta própria uma ponte como o `signal-cli`, vinculada a um número de telefone, o que exige um computador ou servidor ligado o tempo todo e manutenção constante. Por isso, o Reminders Check não inclui o Signal.
+
+As duas explicações aparecem dentro das Configurações em inglês, português e espanhol, ao lado dos ícones do WhatsApp e do Signal.
 
 ### Credenciais e privacidade
 
@@ -199,23 +289,24 @@ Ativado por padrão em **Configurações → Iniciar com o computador**:
 
 ### Backup e restauração
 
-Em **Exportar backup**, o app sugere um nome como `reminders-check-backup-2026-12-17.json` e grava todos os lembretes em JSON legível. Em **Importar backup**, escolha o arquivo e como aplicar:
+Em **Exportar backup**, o app sugere um nome como `reminders-check-backup-2026-12-19.json` e grava todos os lembretes **e eventos do calendário** em JSON legível. Em **Importar backup**, escolha o arquivo e como aplicar:
 
-- **Mesclar com os atuais**: adiciona apenas os lembretes que ainda não existem na sua lista (comparando pelo identificador) e informa quantos são novos.
-- **Substituir todos os lembretes**: apaga a lista atual e usa somente o conteúdo do backup.
+- **Mesclar com os atuais**: adiciona apenas lembretes e eventos do calendário que ainda não existem na sua lista (comparando pelo identificador) e informa quantos são novos.
+- **Substituir todos os lembretes e eventos**: apaga os lembretes e eventos do calendário atuais e usa somente o conteúdo do backup.
 
 O formato do backup é:
 
 ```json
 {
   "app": "Reminders Check",
-  "format": 1,
-  "exported_at": "2026-12-17T18:00:00Z",
-  "reminders": [ ... ]
+  "format": 2,
+  "exported_at": "2026-12-19T18:00:00Z",
+  "reminders": [ ... ],
+  "calendar_events": [ ... ]
 }
 ```
 
-A importação também aceita um arquivo de dados do app ou uma lista simples de lembretes. Configurações e credenciais de notificações remotas não fazem parte dos backups.
+A importação também aceita backups antigos do formato 1 (somente lembretes), um arquivo de dados do app ou uma lista simples de lembretes. Configurações e credenciais de notificações remotas não fazem parte dos backups.
 
 ### Onde ficam os dados
 
@@ -232,8 +323,9 @@ O arquivo é gravado de forma atômica. Se estiver corrompido, ele é preservado
 ```
 src/
   main.rs      ponto de entrada, argumentos (--minimized), instância única
-  app.rs       interface egui, lógica de avisos, modais, backup, configurações
-  model.rs     modelo de dados (lembrete, intervalo, ciclo, notificações, configurações)
+  app.rs       interface egui, tela do calendário, lógica de avisos, modais, backup, configurações
+  model.rs     modelo de dados (lembrete, intervalo, ciclo, eventos do calendário, configurações)
+  calendar.rs  calendário anual: pacotes prontos, imagens, importação JSON/ICS/URL, exportação
   storage.rs   persistência local, exportação e importação de backups
   i18n.rs      traduções (English, Português do Brasil, Español)
   remote.rs    envio de notificações para Telegram e Discord
@@ -245,6 +337,8 @@ src/
   widgets.rs   componentes de interface desenhados sob medida
 assets/
   icon.png, icon.ico, fonts/ (Inter, licença SIL OFL em fonts/OFL.txt)
+  channels/    ícones do WhatsApp, Signal, Telegram e Discord
+  calendar/    ilustrações dos calendários prontos
 docs/          capturas de tela usadas neste README
 build.rs       ícone e metadados do executável no Windows
 ```
@@ -255,7 +349,7 @@ build.rs       ícone e metadados do executável no Windows
 cargo test
 ```
 
-Os testes cobrem o cálculo de ciclos e meses (inclusive fim de mês), repetição de avisos até o limite, reset do ciclo ao conferir, serialização dos dados, gravação/leitura em disco, backup corrompido, exportação/importação, o protocolo de ativação, a internacionalização (datas, plurais, frases), os padrões das configurações e os envios/erros de Telegram e Discord (contra um servidor HTTP simulado local).
+Os testes cobrem o cálculo de ciclos e meses (inclusive fim de mês), repetição de avisos até o limite, reset do ciclo ao conferir, serialização dos dados, gravação/leitura em disco, backup corrompido, exportação/importação (incluindo eventos do calendário), o protocolo de ativação, a internacionalização (datas, plurais, frases), os padrões das configurações, os envios/erros de Telegram e Discord (contra um servidor HTTP simulado local) e o calendário: datas da Páscoa, anos bissextos, disparo anual, calendários prontos e remoção de duplicados, leitura de JSON/ICS, exportação/importação de calendário e imagens em data URL.
 
 ## Licença
 

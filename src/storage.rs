@@ -12,10 +12,12 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Tr;
-use crate::model::{Reminder, Store};
+use crate::model::{days_in_month, CalendarEvent, CalendarRule, Reminder, Store};
 
 pub const APP_NAME: &str = "Reminders Check";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Tamanho máximo aceito para a imagem embutida de um evento (data URL).
+pub const MAX_IMAGE_DATA_URL: usize = 8 * 1024 * 1024;
 
 /// Diretório de dados do aplicativo (criado sob demanda).
 pub fn data_dir() -> PathBuf {
@@ -59,6 +61,7 @@ pub fn load(path: &Path) -> LoadOutcome {
             Ok(mut store) => {
                 let tr = store.settings.language.tr();
                 sanitize_reminders(&mut store.reminders, tr);
+                sanitize_calendar_events(&mut store.calendar_events, tr);
                 LoadOutcome {
                     store,
                     warning: None,
@@ -111,6 +114,45 @@ pub fn sanitize_reminders(reminders: &mut [Reminder], tr: &Tr) {
     }
 }
 
+/// Garante que eventos de calendário importados ou antigos sejam válidos.
+pub fn sanitize_calendar_events(events: &mut [CalendarEvent], tr: &Tr) {
+    for e in events {
+        e.title = e.title.trim().to_string();
+        if e.title.is_empty() {
+            e.title = tr.untitled_event.to_string();
+        }
+        e.description = e.description.trim().to_string();
+        e.hour = e.hour.min(23);
+        e.minute = e.minute.min(59);
+        match &mut e.rule {
+            CalendarRule::Annual { month, day } => {
+                *month = (*month).clamp(1, 12);
+                let max_day = days_in_month(2024, *month);
+                *day = (*day).clamp(1, max_day);
+            }
+            CalendarRule::Easter { offset_days } => {
+                *offset_days = (*offset_days).clamp(-366, 366);
+            }
+        }
+        if let Some(image) = &e.image {
+            let trimmed = image.trim();
+            if trimmed.is_empty() || trimmed.len() > MAX_IMAGE_DATA_URL {
+                e.image = None;
+            } else {
+                e.image = Some(trimmed.to_string());
+            }
+        }
+        if let Some(source) = &e.source {
+            let trimmed = source.trim();
+            if trimmed.is_empty() {
+                e.source = None;
+            } else {
+                e.source = Some(trimmed.chars().take(64).collect());
+            }
+        }
+    }
+}
+
 /// Grava os dados de forma atômica (arquivo temporário + rename).
 pub fn save(path: &Path, store: &Store) -> io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -136,45 +178,89 @@ pub struct BackupFile {
     pub app: String,
     pub format: u32,
     pub exported_at: DateTime<Utc>,
+    #[serde(default)]
     pub reminders: Vec<Reminder>,
+    #[serde(default)]
+    pub calendar_events: Vec<CalendarEvent>,
 }
 
-/// Exporta todos os lembretes para `path` (formato JSON legível).
-pub fn export_backup(store: &Store, path: &Path) -> Result<usize, String> {
+/// Contagem do que foi exportado em um backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BackupCounts {
+    pub reminders: usize,
+    pub events: usize,
+}
+
+/// Conteúdo lido de um backup.
+pub struct ImportedBackup {
+    pub reminders: Vec<Reminder>,
+    pub calendar_events: Vec<CalendarEvent>,
+}
+
+/// Exporta lembretes e eventos do calendário para `path` (formato JSON legível).
+/// As credenciais dos canais remotos nunca são incluídas.
+pub fn export_backup(store: &Store, path: &Path) -> Result<BackupCounts, String> {
     let backup = BackupFile {
         app: APP_NAME.to_string(),
-        format: 1,
+        format: 2,
         exported_at: Utc::now(),
         reminders: store.reminders.clone(),
+        calendar_events: store.calendar_events.clone(),
     };
     let mut json = serde_json::to_string_pretty(&backup).map_err(|e| e.to_string())?;
     json.push('\n');
     fs::write(path, json).map_err(|e| e.to_string())?;
-    Ok(backup.reminders.len())
+    Ok(BackupCounts {
+        reminders: backup.reminders.len(),
+        events: backup.calendar_events.len(),
+    })
 }
 
 /// Lê um backup exportado pelo Reminders Check. Aceita também:
 /// - um `Store` completo (arquivo interno `reminders.json`);
-/// - uma lista simples de lembretes.
-pub fn import_backup(path: &Path, tr: &Tr) -> Result<Vec<Reminder>, String> {
+/// - uma lista simples de lembretes;
+/// - backups antigos, só com lembretes.
+pub fn import_backup(path: &Path, tr: &Tr) -> Result<ImportedBackup, String> {
     let text = fs::read_to_string(path).map_err(|e| tr.import_read_failed(&e.to_string()))?;
     let value: serde_json::Value =
         serde_json::from_str(&text).map_err(|_| tr.import_invalid_json.to_string())?;
 
-    let mut reminders: Vec<Reminder> = if let Some(list) = value.get("reminders") {
-        serde_json::from_value(list.clone())
-            .map_err(|e| tr.import_invalid_reminders(&e.to_string()))?
-    } else if value.is_array() {
-        serde_json::from_value(value).map_err(|e| tr.import_invalid_reminders(&e.to_string()))?
+    let mut reminders: Vec<Reminder> = Vec::new();
+    let mut calendar_events: Vec<CalendarEvent> = Vec::new();
+
+    if value.is_array() {
+        reminders = serde_json::from_value(value)
+            .map_err(|e| tr.import_invalid_reminders(&e.to_string()))?;
+    } else if value.is_object() {
+        let has_reminders = value.get("reminders").is_some();
+        let events_key = value.get("calendar_events").or_else(|| value.get("events"));
+        if !has_reminders && events_key.is_none() {
+            return Err(tr.import_not_backup.to_string());
+        }
+        if let Some(list) = value.get("reminders") {
+            reminders = serde_json::from_value(list.clone())
+                .map_err(|e| tr.import_invalid_reminders(&e.to_string()))?;
+        }
+        if let Some(list) = events_key {
+            calendar_events = serde_json::from_value(list.clone())
+                .map_err(|e| tr.import_invalid_events(&e.to_string()))?;
+        }
     } else {
         return Err(tr.import_not_backup.to_string());
-    };
+    }
 
     if reminders.len() > 10_000 {
         return Err(tr.import_too_many.to_string());
     }
+    if calendar_events.len() > 10_000 {
+        return Err(tr.import_too_many_events.to_string());
+    }
     sanitize_reminders(&mut reminders, tr);
-    Ok(reminders)
+    sanitize_calendar_events(&mut calendar_events, tr);
+    Ok(ImportedBackup {
+        reminders,
+        calendar_events,
+    })
 }
 
 /// Junta lembretes importados aos atuais, sem duplicar IDs.
@@ -193,11 +279,30 @@ pub fn merge_reminders(current: &mut Vec<Reminder>, incoming: Vec<Reminder>) -> 
     (added, skipped)
 }
 
+/// Junta eventos de calendário importados aos atuais, sem duplicar IDs.
+/// Retorna (adicionados, ignorados).
+pub fn merge_calendar_events(
+    current: &mut Vec<CalendarEvent>,
+    incoming: Vec<CalendarEvent>,
+) -> (usize, usize) {
+    let mut added = 0;
+    let mut skipped = 0;
+    for e in incoming {
+        if current.iter().any(|c| c.id == e.id) {
+            skipped += 1;
+        } else {
+            current.push(e);
+            added += 1;
+        }
+    }
+    (added, skipped)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::i18n::Language;
-    use crate::model::IntervalUnit;
+    use crate::model::{CalendarEvent, CalendarRule, IntervalUnit};
     use chrono::Utc;
 
     fn temp_path(name: &str) -> PathBuf {
@@ -253,25 +358,79 @@ mod tests {
             0,
             base,
         ));
-        let n = export_backup(&store, &path).unwrap();
-        assert_eq!(n, 2);
+        store.calendar_events.push(CalendarEvent::new_annual(
+            "Natal",
+            "Feliz Natal!",
+            12,
+            25,
+            9,
+            0,
+            None,
+            Some("western".into()),
+            base,
+        ));
+        let counts = export_backup(&store, &path).unwrap();
+        assert_eq!(counts.reminders, 2);
+        assert_eq!(counts.events, 1);
 
         let imported = import_backup(&path, Language::En.tr()).unwrap();
-        assert_eq!(imported.len(), 2);
+        assert_eq!(imported.reminders.len(), 2);
+        assert_eq!(imported.calendar_events.len(), 1);
+        assert_eq!(imported.calendar_events[0].title, "Natal");
 
-        let mut current = vec![imported[0].clone()];
-        let (added, skipped) = merge_reminders(&mut current, imported);
+        let mut current = vec![imported.reminders[0].clone()];
+        let (added, skipped) = merge_reminders(&mut current, imported.reminders);
         assert_eq!((added, skipped), (1, 1));
+
+        let mut events = vec![imported.calendar_events[0].clone()];
+        let (added, skipped) = merge_calendar_events(&mut events, imported.calendar_events);
+        assert_eq!((added, skipped), (0, 1));
 
         // Também aceita uma lista simples.
         let list_path = temp_path("list.json");
         fs::write(&list_path, serde_json::to_string(&store.reminders).unwrap()).unwrap();
-        assert_eq!(
-            import_backup(&list_path, Language::En.tr()).unwrap().len(),
-            2
-        );
+        let imported_list = import_backup(&list_path, Language::En.tr()).unwrap();
+        assert_eq!(imported_list.reminders.len(), 2);
+        assert!(imported_list.calendar_events.is_empty());
+
+        // Backups antigos (só lembretes) continuam válidos.
+        let old_path = temp_path("old-backup.json");
+        let old = serde_json::json!({
+            "app": "Reminders Check",
+            "format": 1,
+            "exported_at": base,
+            "reminders": store.reminders,
+        });
+        fs::write(&old_path, old.to_string()).unwrap();
+        let old_import = import_backup(&old_path, Language::En.tr()).unwrap();
+        assert_eq!(old_import.reminders.len(), 2);
+        assert!(old_import.calendar_events.is_empty());
 
         let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn calendar_event_sanitization_clamps_fields() {
+        let mut events = vec![CalendarEvent {
+            id: uuid::Uuid::new_v4(),
+            title: "  ".into(),
+            description: "  hi  ".into(),
+            rule: CalendarRule::Annual { month: 13, day: 40 },
+            hour: 99,
+            minute: 99,
+            image: Some("   ".into()),
+            last_fired_year: None,
+            source: Some("  ".into()),
+            created_at: Utc::now(),
+        }];
+        sanitize_calendar_events(&mut events, Language::En.tr());
+        assert_eq!(events[0].title, "Untitled event");
+        assert_eq!(events[0].description, "hi");
+        assert_eq!(events[0].hour, 23);
+        assert_eq!(events[0].minute, 59);
+        assert!(events[0].image.is_none());
+        assert!(events[0].source.is_none());
+        assert_eq!(events[0].rule, CalendarRule::Annual { month: 12, day: 31 });
     }
 
     #[test]

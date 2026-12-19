@@ -3,7 +3,7 @@
 //
 // Reminders Check - modelo de dados dos lembretes recorrentes.
 
-use chrono::{DateTime, Duration, Months, Utc};
+use chrono::{DateTime, Datelike, Duration, Local, Months, NaiveDate, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -244,6 +244,204 @@ impl Reminder {
     }
 }
 
+/// Regra de data de um evento anual do calendário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CalendarRule {
+    /// Data fixa no ano (ex.: 25 de dezembro).
+    Annual { month: u32, day: u32 },
+    /// Data móvel calculada a partir do Domingo de Páscoa.
+    Easter {
+        #[serde(default)]
+        offset_days: i32,
+    },
+}
+
+impl Default for CalendarRule {
+    fn default() -> Self {
+        Self::Annual { month: 1, day: 1 }
+    }
+}
+
+/// Quantidade de dias do mês (1-12) em um determinado ano.
+pub fn days_in_month(year: i32, month: u32) -> u32 {
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    let first_next = NaiveDate::from_ymd_opt(next_year, next_month, 1);
+    let first_this = NaiveDate::from_ymd_opt(year, month.clamp(1, 12), 1);
+    match (first_this, first_next) {
+        (Some(a), Some(b)) => (b - a).num_days().max(28) as u32,
+        _ => 31,
+    }
+}
+
+/// Domingo de Páscoa (calendário gregoriano) pelo algoritmo de Meeus/Jones/Butcher.
+pub fn easter_date(year: i32) -> Option<NaiveDate> {
+    let a = year % 19;
+    let b = year / 100;
+    let c = year % 100;
+    let d = b / 4;
+    let e = b % 4;
+    let f = (b + 8) / 25;
+    let g = (b - f + 1) / 3;
+    let h = (19 * a + b - d - g + 15) % 30;
+    let i = c / 4;
+    let k = c % 4;
+    let l = (32 + 2 * e + 2 * i - h - k) % 7;
+    let m = (a + 11 * h + 22 * l) / 451;
+    let month = (h + l - 7 * m + 114) / 31;
+    let day = ((h + l - 7 * m + 114) % 31) + 1;
+    NaiveDate::from_ymd_opt(year, month as u32, day as u32)
+}
+
+/// Um evento anual do calendário (separado dos lembretes recorrentes).
+///
+/// Dispara um popup uma vez por ano, na data e no horário programados.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CalendarEvent {
+    pub id: Uuid,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub rule: CalendarRule,
+    #[serde(default)]
+    pub hour: u32,
+    #[serde(default)]
+    pub minute: u32,
+    /// Imagem opcional como data URL (base64).
+    #[serde(default)]
+    pub image: Option<String>,
+    /// Ano em que o popup já foi exibido por último.
+    #[serde(default)]
+    pub last_fired_year: Option<i32>,
+    /// Calendário de origem (ex.: `western`, `brazil`, `import`).
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default = "default_created_at")]
+    pub created_at: DateTime<Utc>,
+}
+
+impl CalendarEvent {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_annual(
+        title: impl Into<String>,
+        description: impl Into<String>,
+        month: u32,
+        day: u32,
+        hour: u32,
+        minute: u32,
+        image: Option<String>,
+        source: Option<String>,
+        now: DateTime<Utc>,
+    ) -> Self {
+        let month = month.clamp(1, 12);
+        let max_day = days_in_month(2024, month);
+        Self {
+            id: Uuid::new_v4(),
+            title: title.into().trim().to_string(),
+            description: description.into().trim().to_string(),
+            rule: CalendarRule::Annual {
+                month,
+                day: day.clamp(1, max_day),
+            },
+            hour: hour.min(23),
+            minute: minute.min(59),
+            image,
+            last_fired_year: None,
+            source,
+            created_at: now,
+        }
+    }
+
+    pub fn with_easter(
+        title: impl Into<String>,
+        description: impl Into<String>,
+        offset_days: i32,
+        hour: u32,
+        minute: u32,
+        image: Option<String>,
+        source: Option<String>,
+        now: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            title: title.into().trim().to_string(),
+            description: description.into().trim().to_string(),
+            rule: CalendarRule::Easter { offset_days },
+            hour: hour.min(23),
+            minute: minute.min(59),
+            image,
+            last_fired_year: None,
+            source,
+            created_at: now,
+        }
+    }
+
+    /// Data do evento em um determinado ano (se a regra for válida).
+    pub fn date_in_year(&self, year: i32) -> Option<NaiveDate> {
+        match self.rule {
+            CalendarRule::Annual { month, day } => {
+                if !(1..=12).contains(&month) {
+                    return None;
+                }
+                let max_day = days_in_month(year, month);
+                NaiveDate::from_ymd_opt(year, month, day.clamp(1, max_day))
+            }
+            CalendarRule::Easter { offset_days } => {
+                let easter = easter_date(year)?;
+                easter.checked_add_signed(Duration::days(i64::from(offset_days)))
+            }
+        }
+    }
+
+    /// O evento acontece nessa data?
+    pub fn occurs_on(&self, date: NaiveDate) -> bool {
+        self.date_in_year(date.year()) == Some(date)
+    }
+
+    /// Próxima ocorrência a partir de `from` (inclusive).
+    pub fn next_occurrence(&self, from: NaiveDate) -> Option<NaiveDate> {
+        for offset in 0..=8 {
+            let year = from.year() + offset;
+            if let Some(date) = self.date_in_year(year) {
+                if date >= from {
+                    return Some(date);
+                }
+            }
+        }
+        None
+    }
+
+    /// Se o evento acontece hoje e o horário já passou, marca o ano como já
+    /// exibido (evita um popup imediato ao criar um evento para hoje mais cedo).
+    pub fn suppress_if_passed_today(&mut self, now: DateTime<Local>) {
+        let today = now.date_naive();
+        if self.occurs_on(today) && (self.hour, self.minute) <= (now.hour(), now.minute()) {
+            self.last_fired_year = Some(today.year());
+        }
+    }
+
+    /// Verifica se é hora de exibir o popup anual. Se for, marca o ano atual.
+    pub fn take_due(&mut self, now: DateTime<Local>) -> bool {
+        let today = now.date_naive();
+        if self.last_fired_year == Some(today.year()) {
+            return false;
+        }
+        if !self.occurs_on(today) {
+            return false;
+        }
+        if (self.hour, self.minute) > (now.hour(), now.minute()) {
+            return false;
+        }
+        self.last_fired_year = Some(today.year());
+        true
+    }
+}
+
 /// Configurações do Telegram.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct TelegramSettings {
@@ -308,6 +506,9 @@ pub struct Settings {
     /// Canais de notificação remota (Telegram, Discord).
     #[serde(default)]
     pub remote: RemoteSettings,
+    /// Se o calendário padrão já foi ativado automaticamente na primeira execução.
+    #[serde(default)]
+    pub calendar_seeded: bool,
 }
 
 impl Default for Settings {
@@ -319,6 +520,7 @@ impl Default for Settings {
             language: Language::En,
             theme: ThemeMode::Dark,
             remote: RemoteSettings::default(),
+            calendar_seeded: false,
         }
     }
 }
@@ -330,6 +532,8 @@ pub struct Store {
     pub version: u32,
     #[serde(default)]
     pub reminders: Vec<Reminder>,
+    #[serde(default)]
+    pub calendar_events: Vec<CalendarEvent>,
     #[serde(default)]
     pub settings: Settings,
 }
@@ -343,6 +547,7 @@ impl Default for Store {
         Self {
             version: 1,
             reminders: Vec::new(),
+            calendar_events: Vec::new(),
             settings: Settings::default(),
         }
     }
@@ -376,6 +581,31 @@ impl Store {
 
     pub fn paused_count(&self) -> usize {
         self.reminders.iter().filter(|r| !r.active).count()
+    }
+
+    /// Eventos que acontecem na data informada, ordenados por horário.
+    pub fn events_on(&self, date: NaiveDate) -> Vec<&CalendarEvent> {
+        let mut list: Vec<&CalendarEvent> = self
+            .calendar_events
+            .iter()
+            .filter(|e| e.occurs_on(date))
+            .collect();
+        list.sort_by_key(|e| (e.hour, e.minute, e.title.clone()));
+        list
+    }
+
+    /// Todos os eventos ordenados pela próxima ocorrência a partir de `from`.
+    pub fn sorted_events(&self, from: NaiveDate) -> Vec<&CalendarEvent> {
+        let mut list: Vec<&CalendarEvent> = self.calendar_events.iter().collect();
+        list.sort_by_key(|e| {
+            (
+                e.next_occurrence(from).unwrap_or(from),
+                e.hour,
+                e.minute,
+                e.title.clone(),
+            )
+        });
+        list
     }
 }
 
@@ -560,5 +790,106 @@ mod tests {
         assert_eq!(back.reminders[0].title, "Entrar no e-mail");
         assert_eq!(back.reminders[0].interval_value, 6);
         assert_eq!(back.reminders[0].interval_unit, IntervalUnit::Months);
+    }
+
+    #[test]
+    fn easter_dates_are_correct() {
+        assert_eq!(easter_date(2025), NaiveDate::from_ymd_opt(2025, 4, 20));
+        assert_eq!(easter_date(2026), NaiveDate::from_ymd_opt(2026, 4, 5));
+        assert_eq!(easter_date(2027), NaiveDate::from_ymd_opt(2027, 3, 28));
+        assert_eq!(easter_date(2024), NaiveDate::from_ymd_opt(2024, 3, 31));
+    }
+
+    #[test]
+    fn calendar_event_annual_and_easter_occurrences() {
+        let now = dt(2026, 1, 1, 0, 0);
+        let christmas = CalendarEvent::new_annual(
+            "Natal",
+            "Feliz Natal!",
+            12,
+            25,
+            9,
+            30,
+            None,
+            Some("western".into()),
+            now,
+        );
+        assert_eq!(
+            christmas.date_in_year(2026),
+            NaiveDate::from_ymd_opt(2026, 12, 25)
+        );
+        assert!(christmas.occurs_on(NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()));
+        assert!(!christmas.occurs_on(NaiveDate::from_ymd_opt(2026, 12, 24).unwrap()));
+        assert_eq!(
+            christmas.next_occurrence(NaiveDate::from_ymd_opt(2026, 12, 26).unwrap()),
+            NaiveDate::from_ymd_opt(2027, 12, 25)
+        );
+
+        let easter = CalendarEvent::with_easter("Páscoa", "", 0, 9, 0, None, None, now);
+        assert_eq!(
+            easter.date_in_year(2026),
+            NaiveDate::from_ymd_opt(2026, 4, 5)
+        );
+        assert_eq!(
+            easter.date_in_year(2027),
+            NaiveDate::from_ymd_opt(2027, 3, 28)
+        );
+
+        // 29 de fevereiro cai em 28/02 em anos não bissextos.
+        let leap = CalendarEvent::new_annual("Bissexto", "", 2, 29, 0, 0, None, None, now);
+        assert_eq!(
+            leap.date_in_year(2027),
+            NaiveDate::from_ymd_opt(2027, 2, 28)
+        );
+        assert_eq!(
+            leap.date_in_year(2028),
+            NaiveDate::from_ymd_opt(2028, 2, 29)
+        );
+    }
+
+    #[test]
+    fn calendar_event_fires_once_per_year_at_scheduled_time() {
+        use chrono::TimeZone;
+        let now = dt(2026, 1, 1, 0, 0);
+        let mut event = CalendarEvent::new_annual("Natal", "", 12, 25, 9, 0, None, None, now);
+        let before = Local.with_ymd_and_hms(2026, 12, 25, 8, 59, 0).unwrap();
+        let at = Local.with_ymd_and_hms(2026, 12, 25, 9, 0, 0).unwrap();
+        let next_year = Local.with_ymd_and_hms(2027, 12, 25, 9, 0, 0).unwrap();
+        assert!(!event.take_due(before));
+        assert!(event.take_due(at));
+        assert!(!event.take_due(at));
+        assert_eq!(event.last_fired_year, Some(2026));
+        assert!(event.take_due(next_year));
+        assert_eq!(event.last_fired_year, Some(2027));
+    }
+
+    #[test]
+    fn store_roundtrip_with_calendar_events() {
+        let mut store = Store::default();
+        store.calendar_events.push(CalendarEvent::new_annual(
+            "Natal",
+            "Feliz Natal!",
+            12,
+            25,
+            9,
+            0,
+            None,
+            Some("western".into()),
+            dt(2026, 1, 1, 0, 0),
+        ));
+        let json = serde_json::to_string_pretty(&store).unwrap();
+        let back: Store = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.calendar_events.len(), 1);
+        assert_eq!(back.calendar_events[0].title, "Natal");
+        assert_eq!(
+            back.calendar_events[0].rule,
+            CalendarRule::Annual { month: 12, day: 25 }
+        );
+
+        // Arquivo antigo, sem calendário, carrega vazio.
+        let old: Store =
+            serde_json::from_str(r#"{"version":1,"reminders":[],"settings":{}}"#).unwrap();
+        assert!(old.calendar_events.is_empty());
+        assert!(!old.settings.calendar_seeded);
     }
 }

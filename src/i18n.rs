@@ -3,7 +3,7 @@
 //
 // Reminders Check - internacionalização (English, Português do Brasil, Español).
 
-use chrono::{DateTime, Datelike, Local, Months, NaiveDateTime, Timelike, Utc};
+use chrono::{DateTime, Datelike, Local, Months, NaiveDate, NaiveDateTime, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::model::IntervalUnit;
@@ -639,13 +639,13 @@ impl Tr {
     pub fn merge_note_none(&self, incoming_count: usize) -> String {
         match self.lang {
             Language::En => format!(
-                "No new reminders: all {incoming_count} in the file are already in your list (by identifier)."
+                "No new items: all {incoming_count} in the file are already in your list (by identifier)."
             ),
             Language::PtBr => format!(
-                "Nenhum lembrete novo: todos os {incoming_count} do arquivo já estão na sua lista (pelo identificador)."
+                "Nenhum item novo: todos os {incoming_count} do arquivo já estão na sua lista (pelo identificador)."
             ),
             Language::Es => format!(
-                "Ningún recordatorio nuevo: todos los {incoming_count} del archivo ya están en tu lista (por identificador)."
+                "Ningún elemento nuevo: todos los {incoming_count} del archivo ya están en tu lista (por identificador)."
             ),
         }
     }
@@ -653,13 +653,13 @@ impl Tr {
     pub fn merge_note_some(&self, duplicates: usize) -> String {
         match self.lang {
             Language::En => format!(
-                "Adds the new reminders (by identifier). Already in your list: {duplicates}."
+                "Adds the new items (by identifier). Already in your list: {duplicates}."
             ),
             Language::PtBr => format!(
-                "Adiciona os lembretes novos (pelo identificador). Já presentes na sua lista: {duplicates}."
+                "Adiciona os itens novos (pelo identificador). Já presentes na sua lista: {duplicates}."
             ),
             Language::Es => format!(
-                "Añade los recordatorios nuevos (por identificador). Ya están en tu lista: {duplicates}."
+                "Añade los elementos nuevos (por identificador). Ya están en tu lista: {duplicates}."
             ),
         }
     }
@@ -920,13 +920,419 @@ impl Tr {
             Language::Es => format!("El archivo no contiene recordatorios válidos: {err}"),
         }
     }
+
+    pub fn import_invalid_events(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("The file does not contain valid calendar events: {err}"),
+            Language::PtBr => format!("O arquivo não contém eventos de calendário válidos: {err}"),
+            Language::Es => format!("El archivo no contiene eventos de calendario válidos: {err}"),
+        }
+    }
+
+    // ----- Calendário --------------------------------------------------------
+
+    pub fn events_count(&self, n: usize) -> String {
+        let word = match (self.lang, n == 1) {
+            (Language::En, true) => "event",
+            (Language::En, false) => "events",
+            (Language::PtBr, true) => "evento",
+            (Language::PtBr, false) => "eventos",
+            (Language::Es, true) => "evento",
+            (Language::Es, false) => "eventos",
+        };
+        format!("{n} {word}")
+    }
+
+    pub fn counts_pair(&self, reminders: usize, events: usize) -> String {
+        format!(
+            "{} {} {}",
+            self.reminders_count(reminders),
+            self.and_word,
+            self.events_count(events)
+        )
+    }
+
+    /// Resumo dos itens ignorados por já existirem (omite a categoria zerada).
+    pub fn skipped_summary(&self, reminders: usize, events: usize) -> String {
+        match (reminders > 0, events > 0) {
+            (true, true) => self.counts_pair(reminders, events),
+            (true, false) => self.reminders_count(reminders),
+            (false, true) => self.events_count(events),
+            (false, false) => self.counts_pair(0, 0),
+        }
+    }
+
+    pub fn calendar_sub(&self, n: usize) -> String {
+        let events = self.events_count(n);
+        match self.lang {
+            Language::En => format!(
+                "{events}  •  annual dates that open a popup every year at the scheduled time"
+            ),
+            Language::PtBr => format!(
+                "{events}  •  datas anuais que abrem um popup todo ano no horário programado"
+            ),
+            Language::Es => format!(
+                "{events}  •  fechas anuales que abren un popup cada año a la hora programada"
+            ),
+        }
+    }
+
+    pub fn month_name(&self, month: u32) -> &'static str {
+        let index = (month.clamp(1, 12) - 1) as usize;
+        const EN: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        const PT: [&str; 12] = [
+            "janeiro",
+            "fevereiro",
+            "março",
+            "abril",
+            "maio",
+            "junho",
+            "julho",
+            "agosto",
+            "setembro",
+            "outubro",
+            "novembro",
+            "dezembro",
+        ];
+        const ES: [&str; 12] = [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ];
+        match self.lang {
+            Language::En => EN[index],
+            Language::PtBr => PT[index],
+            Language::Es => ES[index],
+        }
+    }
+
+    /// Nome do mês com inicial maiúscula (para seletores).
+    pub fn month_name_cap(&self, month: u32) -> String {
+        let name = self.month_name(month);
+        let mut chars = name.chars();
+        match chars.next() {
+            Some(first) => {
+                let mut out: String = first.to_uppercase().collect();
+                out.push_str(chars.as_str());
+                out
+            }
+            None => String::new(),
+        }
+    }
+
+    pub fn month_short(&self, month: u32) -> &'static str {
+        let index = (month.clamp(1, 12) - 1) as usize;
+        const EN: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        const PT: [&str; 12] = [
+            "Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez",
+        ];
+        const ES: [&str; 12] = [
+            "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
+        ];
+        match self.lang {
+            Language::En => EN[index],
+            Language::PtBr => PT[index],
+            Language::Es => ES[index],
+        }
+    }
+
+    /// Dia da semana abreviado, com índice 0 = segunda-feira.
+    pub fn weekday_short(&self, index_from_monday: usize) -> &'static str {
+        let index = index_from_monday % 7;
+        const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        const PT: [&str; 7] = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+        const ES: [&str; 7] = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+        match self.lang {
+            Language::En => EN[index],
+            Language::PtBr => PT[index],
+            Language::Es => ES[index],
+        }
+    }
+
+    /// Dia da semana por extenso, com índice 0 = segunda-feira.
+    pub fn weekday_name(&self, index_from_monday: usize) -> &'static str {
+        let index = index_from_monday % 7;
+        const EN: [&str; 7] = [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ];
+        const PT: [&str; 7] = [
+            "segunda-feira",
+            "terça-feira",
+            "quarta-feira",
+            "quinta-feira",
+            "sexta-feira",
+            "sábado",
+            "domingo",
+        ];
+        const ES: [&str; 7] = [
+            "lunes",
+            "martes",
+            "miércoles",
+            "jueves",
+            "viernes",
+            "sábado",
+            "domingo",
+        ];
+        match self.lang {
+            Language::En => EN[index],
+            Language::PtBr => PT[index],
+            Language::Es => ES[index],
+        }
+    }
+
+    /// Ex.: "Friday, December 25, 2026" / "sexta-feira, 25 de dezembro de 2026".
+    pub fn format_date_long(&self, date: NaiveDate) -> String {
+        let weekday = self.weekday_name(date.weekday().num_days_from_monday() as usize);
+        let month = self.month_name(date.month());
+        match self.lang {
+            Language::En => format!("{weekday}, {month} {}, {}", date.day(), date.year()),
+            Language::PtBr | Language::Es => {
+                format!("{weekday}, {} de {month} de {}", date.day(), date.year())
+            }
+        }
+    }
+
+    /// Ex.: "Dec 25, 2026" (EN) / "25/12/2026" (PT/ES).
+    pub fn format_date_short(&self, date: NaiveDate) -> String {
+        match self.lang {
+            Language::En => format!(
+                "{} {}, {}",
+                self.month_short(date.month()),
+                date.day(),
+                date.year()
+            ),
+            Language::PtBr | Language::Es => {
+                format!("{:02}/{:02}/{}", date.day(), date.month(), date.year())
+            }
+        }
+    }
+
+    /// Horário em formato 24h: "09:30".
+    pub fn format_time(&self, hour: u32, minute: u32) -> String {
+        format!("{:02}:{:02}", hour.min(23), minute.min(59))
+    }
+
+    pub fn event_created_toast(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("Event “{title}” added to your calendar."),
+            Language::PtBr => format!("Evento “{title}” adicionado ao seu calendário."),
+            Language::Es => format!("Evento “{title}” añadido a tu calendario."),
+        }
+    }
+
+    pub fn event_updated_toast(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("Event “{title}” updated."),
+            Language::PtBr => format!("Evento “{title}” atualizado."),
+            Language::Es => format!("Evento “{title}” actualizado."),
+        }
+    }
+
+    pub fn event_deleted_toast(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("Event “{title}” deleted."),
+            Language::PtBr => format!("Evento “{title}” excluído."),
+            Language::Es => format!("Evento “{title}” eliminado."),
+        }
+    }
+
+    pub fn delete_event_body(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => {
+                format!(
+                    "“{title}” will be removed from your calendar. This action cannot be undone."
+                )
+            }
+            Language::PtBr => {
+                format!(
+                    "“{title}” será removido do seu calendário. Essa ação não pode ser desfeita."
+                )
+            }
+            Language::Es => {
+                format!(
+                    "“{title}” se eliminará de tu calendario. Esta acción no se puede deshacer."
+                )
+            }
+        }
+    }
+
+    pub fn pack_activated_toast(&self, name: &str, count_text: &str) -> String {
+        match self.lang {
+            Language::En => format!("“{name}” activated: {count_text} added to your calendar."),
+            Language::PtBr => {
+                format!("“{name}” ativado: {count_text} adicionados ao seu calendário.")
+            }
+            Language::Es => format!("“{name}” activado: {count_text} añadidos a tu calendario."),
+        }
+    }
+
+    pub fn pack_removed_toast(&self, name: &str, count_text: &str) -> String {
+        match self.lang {
+            Language::En => format!("“{name}” removed: {count_text} deleted from your calendar."),
+            Language::PtBr => {
+                format!("“{name}” removido: {count_text} excluídos do seu calendário.")
+            }
+            Language::Es => format!("“{name}” quitado: {count_text} eliminados de tu calendario."),
+        }
+    }
+
+    pub fn remove_pack_body(&self, name: &str, count_text: &str) -> String {
+        match self.lang {
+            Language::En => format!(
+                "This removes {count_text} from “{name}” from your calendar. You can activate it again later."
+            ),
+            Language::PtBr => format!(
+                "Isso remove {count_text} de “{name}” do seu calendário. Você pode ativá-lo de novo depois."
+            ),
+            Language::Es => format!(
+                "Esto elimina {count_text} de “{name}” de tu calendario. Puedes activarlo de nuevo más tarde."
+            ),
+        }
+    }
+
+    pub fn calendar_imported_toast(&self, count_text: &str, source: &str) -> String {
+        match self.lang {
+            Language::En => format!("Calendar imported from {source}: {count_text} added."),
+            Language::PtBr => {
+                format!("Calendário importado de {source}: {count_text} adicionados.")
+            }
+            Language::Es => format!("Calendario importado desde {source}: {count_text} añadidos."),
+        }
+    }
+
+    pub fn calendar_exported_toast(&self, count_text: &str, path: &str) -> String {
+        match self.lang {
+            Language::En => format!("Calendar exported: {count_text} saved to {path}."),
+            Language::PtBr => format!("Calendário exportado: {count_text} salvos em {path}."),
+            Language::Es => format!("Calendario exportado: {count_text} guardados en {path}."),
+        }
+    }
+
+    pub fn calendar_import_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not import the calendar: {err}"),
+            Language::PtBr => format!("Não foi possível importar o calendário: {err}"),
+            Language::Es => format!("No se pudo importar el calendario: {err}"),
+        }
+    }
+
+    pub fn calendar_export_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not export the calendar: {err}"),
+            Language::PtBr => format!("Não foi possível exportar o calendário: {err}"),
+            Language::Es => format!("No se pudo exportar el calendario: {err}"),
+        }
+    }
+
+    pub fn event_image_failed(&self, err: &str) -> String {
+        match self.lang {
+            Language::En => format!("Could not load the image: {err}"),
+            Language::PtBr => format!("Não foi possível carregar a imagem: {err}"),
+            Language::Es => format!("No se pudo cargar la imagen: {err}"),
+        }
+    }
+
+    pub fn calendar_merge_note_none(&self, incoming_count: usize) -> String {
+        match self.lang {
+            Language::En => format!(
+                "No new events: all {incoming_count} in this calendar are already in yours (by identifier)."
+            ),
+            Language::PtBr => format!(
+                "Nenhum evento novo: todos os {incoming_count} deste calendário já estão no seu (pelo identificador)."
+            ),
+            Language::Es => format!(
+                "Ningún evento nuevo: todos los {incoming_count} de este calendario ya están en el tuyo (por identificador)."
+            ),
+        }
+    }
+
+    pub fn calendar_merge_note_all_new(&self) -> String {
+        match self.lang {
+            Language::En => "Adds only the new events (by identifier).".to_string(),
+            Language::PtBr => "Adiciona apenas os eventos novos (pelo identificador).".to_string(),
+            Language::Es => "Añade solo los eventos nuevos (por identificador).".to_string(),
+        }
+    }
+
+    pub fn calendar_merge_note_some(&self, duplicates: usize) -> String {
+        match self.lang {
+            Language::En => format!(
+                "Adds only the new events (by identifier). Already in your calendar: {duplicates}."
+            ),
+            Language::PtBr => format!(
+                "Adiciona apenas os eventos novos (pelo identificador). Já presentes no seu calendário: {duplicates}."
+            ),
+            Language::Es => format!(
+                "Añade solo los eventos nuevos (por identificador). Ya están en tu calendario: {duplicates}."
+            ),
+        }
+    }
+
+    pub fn calendar_replace_note(&self, current_text: &str) -> String {
+        match self.lang {
+            Language::En => format!(
+                "Deletes {current_text} from your calendar and uses only the imported events."
+            ),
+            Language::PtBr => format!(
+                "Apaga {current_text} do seu calendário e usa apenas os eventos importados."
+            ),
+            Language::Es => format!(
+                "Elimina {current_text} de tu calendario y usa solo los eventos importados."
+            ),
+        }
+    }
+
+    pub fn event_source(&self, source: Option<&str>) -> Option<String> {
+        match source {
+            Some("western") => Some(self.builtin_western_name.to_string()),
+            Some("brazil") => Some(self.builtin_brazil_name.to_string()),
+            Some("import") => Some(self.event_source_imported.to_string()),
+            Some(other) if !other.is_empty() => Some(other.to_string()),
+            _ => None,
+        }
+    }
 }
 
 define_tr! {
     // ----- Barra lateral / navegação -----
-    app_tagline: "Recurring reminders", "Lembretes recorrentes", "Recordatorios recurrentes";
+    app_tagline: "Reminders & calendar", "Lembretes e calendário", "Recordatorios y calendario";
     new_reminder: "New reminder", "Novo lembrete", "Nuevo recordatorio";
+    new_event: "New event", "Novo evento", "Nuevo evento";
+    section_calendar: "CALENDAR", "CALENDÁRIO", "CALENDARIO";
     section_reminders: "REMINDERS", "LEMBRETES", "RECORDATORIOS";
+    nav_month: "Month", "Mês", "Mes";
+    nav_calendars: "Calendars", "Calendários", "Calendarios";
+    every_year: "Every year", "Todo ano", "Cada año";
     search_hint: "Search reminders...", "Buscar lembretes...", "Buscar recordatorios...";
     license_short: "GPL-3.0 License", "Licença GPL-3.0", "Licencia GPL-3.0";
     settings: "Settings", "Configurações", "Configuración";
@@ -1000,10 +1406,10 @@ define_tr! {
     delete_title: "Delete reminder?", "Excluir lembrete?", "¿Eliminar recordatorio?";
     delete_confirm: "Delete", "Excluir", "Eliminar";
     import_title: "Import backup", "Importar backup", "Importar copia de seguridad";
-    import_subtitle: "Choose how the reminders from the file should enter your list.", "Escolha como os lembretes do arquivo devem entrar na sua lista.", "Elige cómo deben entrar los recordatorios del archivo en tu lista.";
+    import_subtitle: "Choose how the reminders and calendar events from the file should enter your list.", "Escolha como os lembretes e eventos do calendário do arquivo devem entrar na sua lista.", "Elige cómo deben entrar los recordatorios y eventos del calendario del archivo en tu lista.";
     merge_button_none: "Merge with current  (none new)", "Mesclar com os atuais  (nenhum novo)", "Combinar con los actuales  (ninguno nuevo)";
-    merge_note_all_new: "Adds only reminders that are not yet in your list (by identifier).", "Adiciona apenas os lembretes que ainda não existem na sua lista (pelo identificador).", "Añade solo los recordatorios que aún no están en tu lista (por identificador).";
-    replace_button: "Replace all reminders", "Substituir todos os lembretes", "Reemplazar todos los recordatorios";
+    merge_note_all_new: "Adds only items that are not yet in your list (by identifier).", "Adiciona apenas itens que ainda não existem na sua lista (pelo identificador).", "Añade solo elementos que aún no están en tu lista (por identificador).";
+    replace_button: "Replace all reminders and events", "Substituir todos os lembretes e eventos", "Reemplazar todos los recordatorios y eventos";
 
     // ----- Configurações -----
     settings_title: "Settings", "Configurações", "Configuración";
@@ -1071,9 +1477,16 @@ define_tr! {
     status_ok: "Sent successfully.", "Enviado com sucesso.", "Enviado correctamente.";
     test_missing_fields: "Fill in the fields to send a test.", "Preencha os campos para enviar um teste.", "Completa los campos para enviar una prueba.";
     credentials_note: "Credentials are stored locally in reminders.json and are not included in backups.", "As credenciais ficam salvas localmente em reminders.json e não entram nos backups.", "Las credenciales se guardan localmente en reminders.json y no se incluyen en las copias de seguridad.";
+    unsupported_title: "Why WhatsApp and Signal are not supported", "Por que WhatsApp e Signal não têm suporte", "Por qué WhatsApp y Signal no son compatibles";
+    unsupported_intro: "Reminders Check only includes channels with an official, free and safe way to send automated messages.", "O Reminders Check só inclui canais com um meio oficial, gratuito e seguro de enviar mensagens automáticas.", "Reminders Check solo incluye canales con una forma oficial, gratuita y segura de enviar mensajes automáticos.";
+    whatsapp_unsupported_title: "WhatsApp — not supported", "WhatsApp — sem suporte", "WhatsApp — no compatible";
+    whatsapp_unsupported_body: "WhatsApp does not offer a free, open API for personal accounts. Official automated messages require the WhatsApp Business Platform (Meta), with a verified business account and paid message templates. Unofficial libraries that connect a personal number violate WhatsApp's terms and can get the number banned. For these reasons, Reminders Check does not include WhatsApp.", "O WhatsApp não oferece uma API gratuita e aberta para contas pessoais. Mensagens automáticas oficiais exigem a Plataforma WhatsApp Business (Meta), com conta comercial verificada e modelos de mensagem pagos. Bibliotecas não oficiais que conectam um número pessoal violam os termos do WhatsApp e podem levar ao banimento do número. Por isso, o Reminders Check não inclui o WhatsApp.", "WhatsApp no ofrece una API gratuita y abierta para cuentas personales. Los mensajes automáticos oficiales requieren la Plataforma WhatsApp Business (Meta), con una cuenta comercial verificada y plantillas de mensaje pagadas. Las bibliotecas no oficiales que conectan un número personal violan los términos de WhatsApp y pueden provocar el bloqueo del número. Por eso, Reminders Check no incluye WhatsApp.";
+    signal_unsupported_title: "Signal — not supported", "Signal — sem suporte", "Signal — no compatible";
+    signal_unsupported_body: "Signal has no official bot API for sending automated messages. The only way to automate a Signal account is to self-host a bridge such as signal-cli linked to a phone number, which needs a computer or server running all the time and constant maintenance. For this reason, Reminders Check does not include Signal.", "O Signal não tem uma API oficial de bots para enviar mensagens automáticas. A única forma de automatizar uma conta do Signal é hospedar por conta própria uma ponte como o signal-cli vinculada a um número de telefone, o que exige um computador ou servidor ligado o tempo todo e manutenção constante. Por isso, o Reminders Check não inclui o Signal.", "Signal no tiene una API oficial de bots para enviar mensajes automáticos. La única forma de automatizar una cuenta de Signal es alojar por cuenta propia un puente como signal-cli vinculado a un número de teléfono, lo que exige un equipo o servidor encendido todo el tiempo y mantenimiento constante. Por eso, Reminders Check no incluye Signal.";
+    unsupported_use_instead: "To receive alerts on your phone, use Telegram or Discord above.", "Para receber avisos no celular, use o Telegram ou o Discord acima.", "Para recibir avisos en tu teléfono, usa Telegram o Discord arriba.";
     section_data: "YOUR DATA", "SEUS DADOS", "TUS DATOS";
-    data_location: "Your reminders are saved on this computer at:", "Os lembretes ficam salvos neste computador em:", "Tus recordatorios se guardan en este equipo en:";
-    backup_hint: "Use the backup to move your reminders to another computer or recover them after formatting your PC.", "Use o backup para levar seus lembretes para outro computador ou recuperá-los depois de formatar o PC.", "Usa la copia de seguridad para llevar tus recordatorios a otro equipo o recuperarlos después de formatear el PC.";
+    data_location: "Your reminders and calendar events are saved on this computer at:", "Seus lembretes e eventos do calendário ficam salvos neste computador em:", "Tus recordatorios y eventos del calendario se guardan en este equipo en:";
+    backup_hint: "The backup includes reminders and calendar events (credentials are never included). Use it to move your data to another computer or recover after formatting your PC.", "O backup inclui lembretes e eventos do calendário (as credenciais nunca entram). Use para levar seus dados para outro computador ou recuperar depois de formatar o PC.", "La copia de seguridad incluye recordatorios y eventos del calendario (las credenciales nunca se incluyen). Úsala para llevar tus datos a otro equipo o recuperarlos después de formatear el PC.";
     section_about: "ABOUT", "SOBRE", "ACERCA DE";
     about_tagline: "Recurring reminders that renew with every check-in. Open source and free.", "Lembretes recorrentes que se renovam a cada conferência. Código aberto e gratuito.", "Recordatorios recurrentes que se renuevan con cada revisión. Código abierto y gratuito.";
     open_repo_hint: "Open the project page in the browser", "Abrir a página do projeto no navegador", "Abrir la página del proyecto en el navegador";
@@ -1098,8 +1511,8 @@ define_tr! {
     tray_quit: "Quit", "Sair", "Salir";
     toast_done: "Done", "Conferido", "Hecho";
     toast_open: "Open", "Abrir", "Abrir";
-    nothing_to_export: "You do not have any reminders to export yet.", "Você ainda não tem lembretes para exportar.", "Aún no tienes recordatorios para exportar.";
-    import_empty_file: "The file contains no reminders.", "O arquivo não contém lembretes.", "El archivo no contiene recordatorios.";
+    nothing_to_export: "You do not have any reminders or calendar events to export yet.", "Você ainda não tem lembretes ou eventos de calendário para exportar.", "Aún no tienes recordatorios ni eventos de calendario para exportar.";
+    import_empty_file: "The file contains no reminders or calendar events.", "O arquivo não contém lembretes nem eventos de calendário.", "El archivo no contiene recordatorios ni eventos de calendario.";
     autostart_on: "Reminders Check will start with your computer, minimized in the tray.", "O Reminders Check vai iniciar junto com o computador, minimizado na bandeja.", "Reminders Check se iniciará con tu equipo, minimizado en la bandeja.";
     autostart_off: "Automatic startup disabled.", "Inicialização automática desativada.", "Inicio automático desactivado.";
     close_to_tray_on: "When you close the window, the app will keep running in the tray.", "Ao fechar a janela, o app continuará rodando na bandeja.", "Al cerrar la ventana, la app seguirá ejecutándose en la bandeja.";
@@ -1117,6 +1530,101 @@ define_tr! {
     import_dialog_title: "Import backup", "Importar backup", "Importar copia de seguridad";
     backup_filter_name: "Reminders Check backup", "Backup do Reminders Check", "Copia de seguridad de Reminders Check";
     json_file_type: "JSON file", "Arquivo JSON", "Archivo JSON";
+
+    // ----- Calendário / eventos -----
+    calendar_title: "Calendar", "Calendário", "Calendario";
+    calendar_today: "Today", "Hoje", "Hoy";
+    prev_month_hint: "Previous month", "Mês anterior", "Mes anterior";
+    next_month_hint: "Next month", "Próximo mês", "Mes siguiente";
+    calendar_empty_title: "No events this month", "Nenhum evento neste mês", "Ningún evento este mes";
+    calendar_empty_body: "Create an event or activate a ready-made calendar in Calendars to see dates with events here.", "Crie um evento ou ative um calendário pronto em Calendários para ver as datas com eventos aqui.", "Crea un evento o activa un calendario listo en Calendarios para ver aquí las fechas con eventos.";
+    selected_day_empty: "No events on this day.", "Nenhum evento neste dia.", "Ningún evento este día.";
+    new_event_on_day: "New event on this day", "Novo evento neste dia", "Nuevo evento este día";
+    event_editor_new_title: "New calendar event", "Novo evento do calendário", "Nuevo evento del calendario";
+    event_editor_new_subtitle: "It will open a popup every year on this date and time.", "Um popup será exibido todo ano nesta data e horário.", "Se mostrará un popup cada año en esta fecha y hora.";
+    event_editor_edit_title: "Edit calendar event", "Editar evento do calendário", "Editar evento del calendario";
+    event_editor_edit_subtitle: "Changes apply to this year and the next ones.", "As alterações valem para este ano e os próximos.", "Los cambios se aplican a este año y los siguientes.";
+    label_event_description: "Description (optional)", "Descrição (opcional)", "Descripción (opcional)";
+    event_title_hint: "E.g.: Mom's birthday", "Ex.: Aniversário da mãe", "Ej.: Cumpleaños de mamá";
+    event_description_hint: "E.g.: Today is Christmas. Merry Christmas!", "Ex.: Hoje é Natal. Feliz Natal!", "Ej.: Hoy es Navidad. ¡Feliz Navidad!";
+    label_event_date: "Date (repeats every year)", "Data (repete todo ano)", "Fecha (se repite cada año)";
+    label_month: "Month", "Mês", "Mes";
+    label_day: "Day", "Dia", "Día";
+    label_time: "Time", "Horário", "Hora";
+    event_repeats_note: "A popup opens every year on this date and time.", "Um popup abre todo ano nesta data e horário.", "Se abre un popup cada año en esta fecha y hora.";
+    label_event_image: "Image (optional)", "Imagem (opcional)", "Imagen (opcional)";
+    event_image_choose: "Choose image...", "Escolher imagem...", "Elegir imagen...";
+    event_image_remove: "Remove image", "Remover imagem", "Quitar imagen";
+    event_image_hint: "PNG or JPEG. Large images are resized automatically.", "PNG ou JPEG. Imagens grandes são redimensionadas automaticamente.", "PNG o JPEG. Las imágenes grandes se redimensionan automáticamente.";
+    event_movable_badge: "Movable date (based on Easter)", "Data móvel (baseada na Páscoa)", "Fecha móvil (basada en la Pascua)";
+    event_movable_desc: "This event follows Easter Sunday, so its date changes every year.", "Este evento segue o Domingo de Páscoa, então a data muda a cada ano.", "Este evento sigue el Domingo de Pascua, así que la fecha cambia cada año.";
+    event_use_fixed_date: "Use a fixed date", "Usar uma data fixa", "Usar una fecha fija";
+    save_event_new: "Save event", "Salvar evento", "Guardar evento";
+    error_event_title_required: "Give the event a title.", "Dê um título ao evento.", "Ponle un título al evento.";
+    delete_event_title: "Delete event?", "Excluir evento?", "¿Eliminar evento?";
+    event_source_imported: "Imported", "Importado", "Importado";
+    popup_open_calendar: "Open in calendar", "Abrir no calendário", "Abrir en el calendario";
+    popup_calendar_badge: "Calendar event", "Evento do calendário", "Evento del calendario";
+    calendars_title: "Calendars", "Calendários", "Calendarios";
+    calendars_subtitle: "Activate ready-made calendars, import events from the internet or a file, and manage your own events.", "Ative calendários prontos, importe eventos da internet ou de um arquivo e gerencie seus próprios eventos.", "Activa calendarios listos, importa eventos de internet o de un archivo y gestiona tus propios eventos.";
+    section_builtin_calendars: "READY-MADE CALENDARS", "CALENDÁRIOS PRONTOS", "CALENDARIOS LISTOS";
+    section_import_calendar: "IMPORT A CALENDAR", "IMPORTAR UM CALENDÁRIO", "IMPORTAR UN CALENDARIO";
+    section_my_events: "MY EVENTS", "MEUS EVENTOS", "MIS EVENTOS";
+    builtin_active: "Active", "Ativo", "Activo";
+    builtin_activate: "Activate", "Ativar", "Activar";
+    builtin_remove: "Remove", "Remover", "Quitar";
+    builtin_western_name: "Western Calendar", "Calendário Ocidental", "Calendario Occidental";
+    builtin_western_desc: "New Year, Valentine's Day, Easter, Halloween and Christmas, with illustrations.", "Ano Novo, Dia de São Valentim, Páscoa, Halloween e Natal, com ilustrações.", "Año Nuevo, Día de San Valentín, Pascua, Halloween y Navidad, con ilustraciones.";
+    builtin_brazil_name: "Brazil Holidays", "Feriados do Brasil", "Días Festivos de Brasil";
+    builtin_brazil_desc: "Brazilian national holidays and traditional dates, including Easter and Christmas.", "Feriados nacionais e datas tradicionais do Brasil, incluindo Páscoa e Natal.", "Feriados nacionales y fechas tradicionales de Brasil, incluida la Pascua y la Navidad.";
+    import_url_label: "Calendar address (JSON or ICS)", "Endereço do calendário (JSON ou ICS)", "Dirección del calendario (JSON o ICS)";
+    import_url_hint: "https://example.com/calendar.ics", "https://exemplo.com/calendario.ics", "https://ejemplo.com/calendario.ics";
+    import_url_button: "Import from URL", "Importar da internet", "Importar desde URL";
+    import_file_button: "Import file...", "Importar arquivo...", "Importar archivo...";
+    export_events_button: "Export my events", "Exportar meus eventos", "Exportar mis eventos";
+    import_fetching: "Downloading calendar...", "Baixando calendário...", "Descargando calendario...";
+    import_url_empty: "Enter the address of a calendar to import.", "Digite o endereço de um calendário para importar.", "Ingresa la dirección de un calendario para importar.";
+    import_url_invalid: "Enter a valid http:// or https:// address.", "Digite um endereço http:// ou https:// válido.", "Ingresa una dirección http:// o https:// válida.";
+    import_fetch_failed: "Could not download the calendar. Check your connection and try again.", "Não foi possível baixar o calendário. Verifique a conexão e tente de novo.", "No se pudo descargar el calendario. Comprueba la conexión e inténtalo de nuevo.";
+    import_fetch_too_large: "The calendar file is too large.", "O arquivo do calendário é grande demais.", "El archivo del calendario es demasiado grande.";
+    import_fetch_empty: "The address returned an empty calendar.", "O endereço retornou um calendário vazio.", "La dirección devolvió un calendario vacío.";
+    calendar_invalid: "The file does not contain valid calendar events.", "O arquivo não contém eventos de calendário válidos.", "El archivo no contiene eventos de calendario válidos.";
+    calendar_too_many: "The calendar contains too many events.", "O calendário contém eventos demais.", "El calendario contiene demasiados eventos.";
+    calendar_too_large: "The calendar file is too large.", "O arquivo do calendário é grande demais.", "El archivo del calendario es demasiado grande.";
+    calendar_import_title: "Import calendar", "Importar calendário", "Importar calendario";
+    calendar_import_subtitle: "Choose how the events from this calendar should enter your calendar.", "Escolha como os eventos deste calendário devem entrar no seu calendário.", "Elige cómo deben entrar los eventos de este calendario en tu calendario.";
+    calendar_import_hint: "Imported events repeat every year on their month and day, at the scheduled time.", "Os eventos importados repetem todo ano no mês e dia deles, no horário programado.", "Los eventos importados se repiten cada año en su mes y día, a la hora programada.";
+    calendar_replace_button: "Replace all events", "Substituir todos os eventos", "Reemplazar todos los eventos";
+    no_events_yet: "You have no calendar events yet.", "Você ainda não tem eventos no calendário.", "Aún no tienes eventos en el calendario.";
+    no_events_to_export: "You have no calendar events to export yet.", "Você ainda não tem eventos do calendário para exportar.", "Aún no tienes eventos del calendario para exportar.";
+    calendar_export_dialog_title: "Export calendar events", "Exportar eventos do calendário", "Exportar eventos del calendario";
+    calendar_import_dialog_title: "Import calendar", "Importar calendário", "Importar calendario";
+    calendar_file_filter: "Calendar files (JSON, ICS)", "Arquivos de calendário (JSON, ICS)", "Archivos de calendario (JSON, ICS)";
+    image_dialog_title: "Choose an image", "Escolher uma imagem", "Elegir una imagen";
+    image_filter_name: "Images (PNG, JPEG)", "Imagens (PNG, JPEG)", "Imágenes (PNG, JPEG)";
+    remove_pack_title: "Remove calendar?", "Remover calendário?", "¿Quitar calendario?";
+    untitled_event: "Untitled event", "Evento sem título", "Evento sin título";
+    import_too_many_events: "The file contains too many calendar events.", "O arquivo contém eventos de calendário demais.", "El archivo contiene demasiados eventos de calendario.";
+    pack_newyear_title: "New Year", "Ano Novo", "Año Nuevo";
+    pack_newyear_desc: "Happy New Year! A fresh year begins today.", "Feliz Ano Novo! Um novo ano começa hoje.", "¡Feliz Año Nuevo! Hoy comienza un año nuevo.";
+    pack_valentine_title: "Valentine's Day", "Dia de São Valentim", "Día de San Valentín";
+    pack_valentine_desc: "Happy Valentine's Day! Celebrate the people you love.", "Feliz Dia de São Valentim! Celebre quem você ama.", "¡Feliz Día de San Valentín! Celebra a quienes quieres.";
+    pack_easter_title: "Easter Sunday", "Páscoa", "Domingo de Pascua";
+    pack_easter_desc: "Happy Easter! Enjoy this special Sunday.", "Feliz Páscoa! Aproveite este domingo especial.", "¡Feliz Pascua! Disfruta de este domingo especial.";
+    pack_halloween_title: "Halloween", "Halloween", "Halloween";
+    pack_halloween_desc: "Happy Halloween! Trick or treat!", "Feliz Halloween! Doces ou travessuras!", "¡Feliz Halloween! ¡Truco o trato!";
+    pack_christmas_title: "Christmas", "Natal", "Navidad";
+    pack_christmas_desc: "Today is Christmas. Merry Christmas!", "Hoje é Natal. Feliz Natal!", "Hoy es Navidad. ¡Feliz Navidad!";
+    pack_tiradentes_title: "Tiradentes' Day", "Dia de Tiradentes", "Día de Tiradentes";
+    pack_tiradentes_desc: "National holiday in honor of Tiradentes, a symbol of Brazilian independence.", "Feriado nacional em homenagem a Tiradentes, símbolo da independência do Brasil.", "Feriado nacional en homenaje a Tiradentes, símbolo de la independencia de Brasil.";
+    pack_independence_title: "Independence Day", "Dia da Independência", "Día de la Independencia";
+    pack_independence_desc: "Brazil's Independence Day. Viva o Brasil!", "Dia da Independência do Brasil. Viva o Brasil!", "Día de la Independencia de Brasil. ¡Viva Brasil!";
+    pack_aparecida_title: "Our Lady of Aparecida", "Nossa Senhora Aparecida", "Nuestra Señora de Aparecida";
+    pack_aparecida_desc: "Patroness of Brazil — a national holiday.", "Padroeira do Brasil — feriado nacional.", "Patrona de Brasil — feriado nacional.";
+    pack_finados_title: "All Souls' Day", "Finados", "Día de los Difuntos";
+    pack_finados_desc: "A day to remember and honor those who have passed away.", "Dia para lembrar e homenagear quem já partiu.", "Día para recordar y honrar a quienes ya partieron.";
+    pack_republic_title: "Republic Proclamation Day", "Proclamação da República", "Día de la Proclamación de la República";
+    pack_republic_desc: "National holiday celebrating the proclamation of the Brazilian Republic.", "Feriado nacional que celebra a proclamação da República no Brasil.", "Feriado nacional que celebra la proclamación de la República en Brasil.";
 
     // ----- Diálogos de arquivo -----
     fd_title_select_directory: "Select folder", "Selecionar pasta", "Seleccionar carpeta";

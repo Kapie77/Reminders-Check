@@ -194,8 +194,64 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, kind: ButtonKind, size: f32) -> Res
 // Navegação lateral
 // ---------------------------------------------------------------------------
 
-/// Item de navegação com ícone, rótulo e contador opcional.
-pub fn nav_item(
+/// Cabeçalho de grupo da navegação lateral, com seta de expandir/recolher.
+pub fn nav_section(
+    ui: &mut Ui,
+    glyph: &str,
+    label: &str,
+    expanded: bool,
+    active: bool,
+) -> Response {
+    let height = 32.0;
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let hover_t =
+        ui.ctx()
+            .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
+    let painter = ui.painter().clone();
+    let radius = theme::rounded(8);
+    if hover_t > 0.0 {
+        painter.rect_filled(
+            rect,
+            radius,
+            theme::alpha(theme::p().surface_2, (255.0 * hover_t) as u8),
+        );
+    }
+    let fg = if active {
+        theme::p().accent_hover
+    } else {
+        theme::p().faint
+    };
+    let arrow = if expanded { "▾" } else { "▸" };
+    let arrow_galley = painter.layout_no_wrap(arrow.to_string(), theme::semibold(11.0), fg);
+    painter.galley(
+        pos2(
+            rect.left() + 4.0,
+            rect.center().y - arrow_galley.size().y / 2.0,
+        ),
+        arrow_galley,
+        fg,
+    );
+    let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(13.0), fg);
+    painter.galley(
+        pos2(rect.left() + 22.0, rect.center().y - icon.size().y / 2.0),
+        icon,
+        fg,
+    );
+    let text = painter.layout_no_wrap(label.to_string(), theme::semibold(11.5), fg);
+    painter.galley(
+        pos2(rect.left() + 44.0, rect.center().y - text.size().y / 2.0),
+        text,
+        fg,
+    );
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let owned = label.to_string();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, owned.clone()));
+    response
+}
+
+/// Subitem de navegação (levemente recuado em relação ao grupo).
+pub fn nav_sub_item(
     ui: &mut Ui,
     glyph: &str,
     label: &str,
@@ -203,7 +259,19 @@ pub fn nav_item(
     selected: bool,
     danger: bool,
 ) -> Response {
-    let height = 40.0;
+    nav_item_indented(ui, glyph, label, count, selected, danger, 10.0)
+}
+
+fn nav_item_indented(
+    ui: &mut Ui,
+    glyph: &str,
+    label: &str,
+    count: Option<usize>,
+    selected: bool,
+    danger: bool,
+    indent: f32,
+) -> Response {
+    let height = 38.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
@@ -245,7 +313,10 @@ pub fn nav_item(
 
     let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(15.0), icon_fg);
     painter.galley(
-        pos2(rect.left() + 12.0, rect.center().y - icon.size().y / 2.0),
+        pos2(
+            rect.left() + 12.0 + indent,
+            rect.center().y - icon.size().y / 2.0,
+        ),
         icon,
         icon_fg,
     );
@@ -257,7 +328,10 @@ pub fn nav_item(
     };
     let text = painter.layout_no_wrap(label.to_string(), font, fg);
     painter.galley(
-        pos2(rect.left() + 38.0, rect.center().y - text.size().y / 2.0),
+        pos2(
+            rect.left() + 38.0 + indent,
+            rect.center().y - text.size().y / 2.0,
+        ),
         text,
         fg,
     );

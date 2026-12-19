@@ -3,31 +3,36 @@
 //
 // Reminders Check - interface, lógica de execução e integração com o sistema.
 
+use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, Utc};
 use eframe::Frame;
 use egui::{
-    pos2, vec2, Align, Align2, Color32, Context, Id, Key, Label, Layout, Margin, Order, RichText,
-    ScrollArea, Sense, Shadow, Stroke, TextureHandle, Ui, Vec2, ViewportCommand,
+    pos2, vec2, Align, Align2, Color32, Context, Id, Key, Label, Layout, Margin, Order, Rect,
+    RichText, ScrollArea, Sense, Shadow, Stroke, TextureHandle, Ui, Vec2, ViewportCommand,
 };
-use egui_file_dialog::{FileDialog, FileDialogLabels};
+use egui_file_dialog::{DialogState, FileDialog, FileDialogLabels};
 use uuid::Uuid;
 
 use crate::autostart;
+use crate::calendar::{self, CalendarPack};
 use crate::i18n::{Language, Tr};
-use crate::model::{Filter, IntervalUnit, Reminder, Store};
+use crate::model::{
+    days_in_month, CalendarEvent, CalendarRule, Filter, IntervalUnit, Reminder, Store,
+};
 use crate::notify::{ActionCallback, Notifier, NotifyAction};
 use crate::remote::{self, Channel};
 use crate::storage;
 use crate::theme::{self, ThemeMode};
 use crate::tray::{self, TrayCommand, TrayHandle};
 use crate::widgets::{self, ButtonKind};
-use crate::ICON_PNG;
+use crate::{DISCORD_PNG, ICON_PNG, SIGNAL_PNG, TELEGRAM_PNG, WHATSAPP_PNG};
 
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
 
@@ -39,12 +44,101 @@ const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
 enum DialogMode {
     Export,
     Import,
+    ExportCalendar,
+    ImportCalendar,
+    EventImage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum View {
+    Calendar,
+    Calendars,
+    Reminders,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EditorTarget {
     New,
     Existing(Uuid),
+}
+
+struct EventEditorState {
+    target: EditorTarget,
+    session: u64,
+    title: String,
+    description: String,
+    month: u32,
+    day: u32,
+    hour: u32,
+    minute: u32,
+    easter_offset: Option<i32>,
+    image: Option<String>,
+    error: Option<String>,
+    focus_title: bool,
+}
+
+impl EventEditorState {
+    fn new(date: NaiveDate) -> Self {
+        Self {
+            target: EditorTarget::New,
+            session: next_editor_session(),
+            title: String::new(),
+            description: String::new(),
+            month: date.month(),
+            day: date.day(),
+            hour: 9,
+            minute: 0,
+            easter_offset: None,
+            image: None,
+            error: None,
+            focus_title: true,
+        }
+    }
+
+    fn from_event(event: &CalendarEvent) -> Self {
+        let today = Local::now().date_naive();
+        let fallback_date = event.date_in_year(today.year()).unwrap_or(today);
+        let (month, day, easter_offset) = match event.rule {
+            CalendarRule::Annual { month, day } => (month, day, None),
+            CalendarRule::Easter { offset_days } => (
+                fallback_date.month(),
+                fallback_date.day(),
+                Some(offset_days),
+            ),
+        };
+        Self {
+            target: EditorTarget::Existing(event.id),
+            session: next_editor_session(),
+            title: event.title.clone(),
+            description: event.description.clone(),
+            month,
+            day,
+            hour: event.hour.min(23),
+            minute: event.minute.min(59),
+            easter_offset,
+            image: event.image.clone(),
+            error: None,
+            focus_title: true,
+        }
+    }
+}
+
+#[derive(Default)]
+struct ChannelIcons {
+    telegram: Option<TextureHandle>,
+    discord: Option<TextureHandle>,
+    whatsapp: Option<TextureHandle>,
+    signal: Option<TextureHandle>,
+}
+
+struct PendingEventImport {
+    name: Option<String>,
+    events: Vec<CalendarEvent>,
+}
+
+enum CalendarFetchResult {
+    Done(String),
+    Failed(calendar::FetchError),
 }
 
 static EDITOR_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -117,6 +211,7 @@ impl EditorState {
 struct PendingImport {
     path: PathBuf,
     reminders: Vec<Reminder>,
+    calendar_events: Vec<CalendarEvent>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,6 +299,24 @@ enum RemoteEvent {
 pub struct RemindersApp {
     store: Store,
     data_path: PathBuf,
+    view: View,
+    calendar_expanded: bool,
+    reminders_expanded: bool,
+    calendar_year: i32,
+    calendar_month: u32,
+    selected_date: NaiveDate,
+    event_editor: Option<EventEditorState>,
+    confirm_delete_event: Option<Uuid>,
+    confirm_remove_pack: Option<String>,
+    pending_event_import: Option<PendingEventImport>,
+    event_popups: VecDeque<Uuid>,
+    calendar_url: String,
+    calendar_fetching: bool,
+    calendar_tx: Sender<CalendarFetchResult>,
+    calendar_rx: Receiver<CalendarFetchResult>,
+    builtin_packs: Vec<CalendarPack>,
+    image_textures: HashMap<u64, TextureHandle>,
+    channel_icons: ChannelIcons,
     filter: Filter,
     search: String,
     editor: Option<EditorState>,
@@ -238,8 +351,18 @@ impl RemindersApp {
         let ctx = &cc.egui_ctx;
 
         let data_path = storage::data_file();
-        let storage::LoadOutcome { store, warning } = storage::load(&data_path);
+        let storage::LoadOutcome { mut store, warning } = storage::load(&data_path);
         theme::setup(ctx, store.settings.theme);
+
+        // Na primeira execução da versão com calendário, ativa o calendário ocidental.
+        if !store.settings.calendar_seeded {
+            store.settings.calendar_seeded = true;
+            let packs = calendar::builtin_packs(store.settings.language);
+            if let Some(western) = packs.iter().find(|p| p.id == calendar::WESTERN_PACK) {
+                calendar::activate_pack(&mut store.calendar_events, western, Local::now());
+            }
+            let _ = storage::save(&data_path, &store);
+        }
 
         // Garante o diretório de dados e grava o ícone usado pelas notificações do Windows.
         let ico_path = storage::asset_file("icon.ico");
@@ -266,7 +389,16 @@ impl RemindersApp {
         crate::instance::start_listener(action_tx.clone(), ctx.clone());
 
         let (remote_tx, remote_rx) = channel::<RemoteEvent>();
+        let (calendar_tx, calendar_rx) = channel::<CalendarFetchResult>();
         let icon_texture = load_icon_texture(ctx);
+        let channel_icons = ChannelIcons {
+            telegram: load_texture_from_bytes(ctx, "channel-telegram", TELEGRAM_PNG),
+            discord: load_texture_from_bytes(ctx, "channel-discord", DISCORD_PNG),
+            whatsapp: load_texture_from_bytes(ctx, "channel-whatsapp", WHATSAPP_PNG),
+            signal: load_texture_from_bytes(ctx, "channel-signal", SIGNAL_PNG),
+        };
+        let today = Local::now().date_naive();
+        let builtin_packs = calendar::builtin_packs(store.settings.language);
 
         // Thread que "acorda" a lógica periodicamente, mesmo com a janela escondida.
         {
@@ -283,6 +415,24 @@ impl RemindersApp {
         let mut app = Self {
             store,
             data_path,
+            view: View::Calendar,
+            calendar_expanded: true,
+            reminders_expanded: true,
+            calendar_year: today.year(),
+            calendar_month: today.month(),
+            selected_date: today,
+            event_editor: None,
+            confirm_delete_event: None,
+            confirm_remove_pack: None,
+            pending_event_import: None,
+            event_popups: VecDeque::new(),
+            calendar_url: String::new(),
+            calendar_fetching: false,
+            calendar_tx,
+            calendar_rx,
+            builtin_packs,
+            image_textures: HashMap::new(),
+            channel_icons,
             filter: Filter::All,
             search: String::new(),
             editor: None,
@@ -376,6 +526,364 @@ impl RemindersApp {
         if let Some(reminder) = self.store.reminders.iter().find(|r| r.id == id) {
             self.editor = Some(EditorState::from_reminder(reminder));
         }
+    }
+
+    // ----- calendário ---------------------------------------------------------
+
+    fn open_new_event_editor(&mut self, date: NaiveDate) {
+        self.event_editor = Some(EventEditorState::new(date));
+    }
+
+    fn open_edit_event_editor(&mut self, id: Uuid) {
+        if let Some(event) = self.store.calendar_events.iter().find(|e| e.id == id) {
+            self.event_editor = Some(EventEditorState::from_event(event));
+        }
+    }
+
+    fn texture_for_image(&mut self, ctx: &Context, data_url: &str) -> Option<TextureHandle> {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        data_url.hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some(texture) = self.image_textures.get(&key) {
+            return Some(texture.clone());
+        }
+        let image = calendar::decode_image(data_url)?;
+        let texture = ctx.load_texture(
+            format!("event-image-{key}"),
+            image,
+            egui::TextureOptions::LINEAR,
+        );
+        self.image_textures.insert(key, texture.clone());
+        Some(texture)
+    }
+
+    fn delete_event(&mut self, id: Uuid) {
+        let Some(position) = self.store.calendar_events.iter().position(|e| e.id == id) else {
+            return;
+        };
+        let removed = self.store.calendar_events.remove(position);
+        self.event_popups.retain(|queued| *queued != id);
+        self.persist();
+        let message = self.tr().event_deleted_toast(&removed.title);
+        self.toast(ToastKind::Info, message);
+    }
+
+    fn activate_builtin(&mut self, pack_id: &str) {
+        if calendar::pack_active(&self.store.calendar_events, pack_id) {
+            return;
+        }
+        let Some(pack) = self.builtin_packs.iter().find(|p| p.id == pack_id).cloned() else {
+            return;
+        };
+        let added = calendar::activate_pack(&mut self.store.calendar_events, &pack, Local::now());
+        self.persist();
+        let tr = self.tr();
+        let message = tr.pack_activated_toast(pack.name, &tr.events_count(added));
+        self.toast(ToastKind::Success, message);
+    }
+
+    fn remove_builtin(&mut self, pack_id: &str) {
+        let name = self
+            .builtin_packs
+            .iter()
+            .find(|p| p.id == pack_id)
+            .map(|p| p.name)
+            .unwrap_or(pack_id)
+            .to_string();
+        let removed = calendar::remove_pack(&mut self.store.calendar_events, pack_id);
+        let existing: Vec<Uuid> = self.store.calendar_events.iter().map(|e| e.id).collect();
+        self.event_popups.retain(|id| existing.contains(id));
+        self.persist();
+        let tr = self.tr();
+        let message = tr.pack_removed_toast(&name, &tr.events_count(removed));
+        self.toast(ToastKind::Info, message);
+    }
+
+    fn submit_event_editor(&mut self) {
+        let tr = self.tr();
+        let now_local = Local::now();
+        let prepared = {
+            let Some(editor) = self.event_editor.as_mut() else {
+                return;
+            };
+            let title = editor.title.trim().to_string();
+            if title.is_empty() {
+                editor.error = Some(tr.error_event_title_required.to_string());
+                return;
+            }
+            let month = editor.month.clamp(1, 12);
+            let max_day = days_in_month(2024, month);
+            editor.month = month;
+            editor.day = editor.day.clamp(1, max_day);
+            let rule = match editor.easter_offset {
+                Some(offset) => CalendarRule::Easter {
+                    offset_days: offset.clamp(-366, 366),
+                },
+                None => CalendarRule::Annual {
+                    month,
+                    day: editor.day,
+                },
+            };
+            editor.error = None;
+            (
+                editor.target,
+                title,
+                editor.description.trim().to_string(),
+                rule,
+                editor.hour.min(23),
+                editor.minute.min(59),
+                editor.image.clone(),
+            )
+        };
+
+        let (target, title, description, rule, hour, minute, image) = prepared;
+        let mut toast_message: Option<String> = None;
+
+        match target {
+            EditorTarget::New => {
+                let mut event = CalendarEvent {
+                    id: Uuid::new_v4(),
+                    title: title.clone(),
+                    description,
+                    rule,
+                    hour,
+                    minute,
+                    image,
+                    last_fired_year: None,
+                    source: None,
+                    created_at: self.now,
+                };
+                event.suppress_if_passed_today(now_local);
+                self.store.calendar_events.push(event);
+                toast_message = Some(tr.event_created_toast(&title));
+            }
+            EditorTarget::Existing(id) => {
+                if let Some(event) = self.store.calendar_events.iter_mut().find(|e| e.id == id) {
+                    let schedule_changed =
+                        event.rule != rule || event.hour != hour || event.minute != minute;
+                    event.title = title.clone();
+                    event.description = description;
+                    event.rule = rule;
+                    event.hour = hour;
+                    event.minute = minute;
+                    event.image = image;
+                    if schedule_changed {
+                        event.last_fired_year = None;
+                        event.suppress_if_passed_today(now_local);
+                    }
+                    toast_message = Some(tr.event_updated_toast(&title));
+                }
+            }
+        }
+
+        self.event_editor = None;
+        self.persist();
+        if let Some(message) = toast_message {
+            self.toast(ToastKind::Success, message);
+        }
+    }
+
+    fn queue_imported_calendar(&mut self, name: Option<String>, events: Vec<CalendarEvent>) {
+        if events.is_empty() {
+            let message = self.tr().calendar_invalid;
+            self.toast(ToastKind::Error, message);
+            return;
+        }
+        self.pending_event_import = Some(PendingEventImport { name, events });
+    }
+
+    fn begin_calendar_export(&mut self) {
+        let tr = self.tr();
+        if self.store.calendar_events.is_empty() {
+            self.toast(ToastKind::Info, tr.no_events_to_export);
+            return;
+        }
+        let name = format!(
+            "reminders-check-calendar-{}.json",
+            Local::now().format("%Y-%m-%d")
+        );
+        let dialog = FileDialog::new()
+            .id(Id::unique("reminders-file-dialog"))
+            .title(tr.calendar_export_dialog_title)
+            .default_file_name(&name)
+            .add_file_filter_extensions(tr.calendar_file_filter, vec!["json"])
+            .default_file_filter(tr.calendar_file_filter)
+            .add_save_extension(tr.json_file_type, "json")
+            .default_save_extension(tr.json_file_type)
+            .labels(file_dialog_labels(tr));
+        self.file_dialog = Some(dialog);
+        self.dialog_mode = Some(DialogMode::ExportCalendar);
+        if let Some(dialog) = self.file_dialog.as_mut() {
+            dialog.save_file();
+        }
+    }
+
+    fn begin_calendar_import_file(&mut self) {
+        let tr = self.tr();
+        let dialog = FileDialog::new()
+            .id(Id::unique("reminders-file-dialog"))
+            .title(tr.calendar_import_dialog_title)
+            .add_file_filter_extensions(tr.calendar_file_filter, vec!["json", "ics"])
+            .default_file_filter(tr.calendar_file_filter)
+            .labels(file_dialog_labels(tr));
+        self.file_dialog = Some(dialog);
+        self.dialog_mode = Some(DialogMode::ImportCalendar);
+        if let Some(dialog) = self.file_dialog.as_mut() {
+            dialog.pick_file();
+        }
+    }
+
+    fn begin_event_image_pick(&mut self) {
+        let tr = self.tr();
+        let dialog = FileDialog::new()
+            .id(Id::unique("reminders-file-dialog"))
+            .title(tr.image_dialog_title)
+            .add_file_filter_extensions(tr.image_filter_name, vec!["png", "jpg", "jpeg"])
+            .default_file_filter(tr.image_filter_name)
+            .labels(file_dialog_labels(tr));
+        self.file_dialog = Some(dialog);
+        self.dialog_mode = Some(DialogMode::EventImage);
+        if let Some(dialog) = self.file_dialog.as_mut() {
+            dialog.pick_file();
+        }
+    }
+
+    fn finish_calendar_export(&mut self, path: &Path) {
+        let name = self.tr().calendar_title;
+        match calendar::export_events(path, &self.store.calendar_events, Some(name)) {
+            Ok(count) => {
+                let tr = self.tr();
+                let message = tr
+                    .calendar_exported_toast(&tr.events_count(count), &path.display().to_string());
+                self.toast(ToastKind::Success, message);
+            }
+            Err(err) => {
+                let message = self.tr().calendar_export_failed(&err);
+                self.toast(ToastKind::Error, message);
+            }
+        }
+    }
+
+    fn finish_calendar_import_file(&mut self, path: &Path) {
+        let tr = self.tr();
+        match calendar::import_calendar_file(path, tr) {
+            Ok(imported) => self.queue_imported_calendar(imported.name, imported.events),
+            Err(err) => {
+                let message = tr.calendar_import_failed(&err);
+                self.toast(ToastKind::Error, message);
+            }
+        }
+    }
+
+    fn finish_event_image(&mut self, path: &Path) {
+        match calendar::load_image_file(path) {
+            Ok(data_url) => {
+                if let Some(editor) = self.event_editor.as_mut() {
+                    editor.image = Some(data_url);
+                    editor.error = None;
+                }
+            }
+            Err(err) => {
+                let message = self.tr().event_image_failed(&err);
+                self.toast(ToastKind::Error, message);
+            }
+        }
+    }
+
+    fn start_calendar_fetch(&mut self, ctx: &Context) {
+        if self.calendar_fetching {
+            return;
+        }
+        let tr = self.tr();
+        let url = self.calendar_url.trim().to_string();
+        if url.is_empty() {
+            self.toast(ToastKind::Info, tr.import_url_empty);
+            return;
+        }
+        let lower = url.to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://"))
+            || url.chars().any(|c| c.is_whitespace())
+        {
+            self.toast(ToastKind::Error, tr.import_url_invalid);
+            return;
+        }
+        let tx = self.calendar_tx.clone();
+        let repaint_ctx = ctx.clone();
+        self.calendar_fetching = true;
+        let spawned = std::thread::Builder::new()
+            .name("reminders-calendar-fetch".to_string())
+            .spawn(move || {
+                let result = match calendar::fetch_calendar(&url) {
+                    Ok(text) => CalendarFetchResult::Done(text),
+                    Err(err) => CalendarFetchResult::Failed(err),
+                };
+                let _ = tx.send(result);
+                repaint_ctx.request_repaint();
+            });
+        if spawned.is_err() {
+            self.calendar_fetching = false;
+            self.toast(ToastKind::Error, tr.import_fetch_failed);
+        }
+    }
+
+    fn process_calendar_fetch(&mut self) {
+        while let Ok(result) = self.calendar_rx.try_recv() {
+            self.calendar_fetching = false;
+            match result {
+                CalendarFetchResult::Done(text) => {
+                    let tr = self.tr();
+                    match calendar::parse_calendar_text(&text, tr) {
+                        Ok(parsed) => {
+                            self.calendar_url.clear();
+                            self.queue_imported_calendar(parsed.name, parsed.events);
+                        }
+                        Err(err) => {
+                            let message = tr.calendar_import_failed(&err);
+                            self.toast(ToastKind::Error, message);
+                        }
+                    }
+                }
+                CalendarFetchResult::Failed(err) => {
+                    let tr = self.tr();
+                    let message = match err {
+                        calendar::FetchError::InvalidUrl => tr.import_url_invalid,
+                        calendar::FetchError::Network => tr.import_fetch_failed,
+                        calendar::FetchError::TooLarge => tr.import_fetch_too_large,
+                        calendar::FetchError::Empty => tr.import_fetch_empty,
+                    };
+                    self.toast(ToastKind::Error, message);
+                }
+            }
+        }
+    }
+
+    fn process_calendar_due(&mut self, ctx: &Context) {
+        let now_local = Local::now();
+        let mut due_ids: Vec<Uuid> = Vec::new();
+        for event in &mut self.store.calendar_events {
+            if event.take_due(now_local) {
+                due_ids.push(event.id);
+            }
+        }
+        if due_ids.is_empty() {
+            return;
+        }
+        self.persist();
+        for id in due_ids {
+            if !self.event_popups.contains(&id) {
+                self.event_popups.push_back(id);
+            }
+            if let Some(event) = self.store.calendar_events.iter().find(|e| e.id == id) {
+                let title = event.title.clone();
+                let body = if event.description.is_empty() {
+                    self.tr().popup_calendar_badge.to_string()
+                } else {
+                    event.description.clone()
+                };
+                let _ = self.notifier.notify_message(&title, &body);
+            }
+        }
+        self.show_window(ctx);
     }
 
     fn check_reminder(&mut self, id: Uuid) {
@@ -597,7 +1105,7 @@ impl RemindersApp {
 
     fn begin_export(&mut self) {
         let tr = self.tr();
-        if self.store.reminders.is_empty() {
+        if self.store.reminders.is_empty() && self.store.calendar_events.is_empty() {
             self.toast(ToastKind::Info, tr.nothing_to_export);
             return;
         }
@@ -639,9 +1147,9 @@ impl RemindersApp {
     fn finish_export(&mut self, path: &Path) {
         let tr = self.tr();
         match storage::export_backup(&self.store, path) {
-            Ok(count) => {
-                let message =
-                    tr.export_done(&tr.reminders_count(count), &path.display().to_string());
+            Ok(counts) => {
+                let count_text = tr.counts_pair(counts.reminders, counts.events);
+                let message = tr.export_done(&count_text, &path.display().to_string());
                 self.toast(ToastKind::Success, message);
             }
             Err(err) => {
@@ -654,13 +1162,14 @@ impl RemindersApp {
     fn finish_import(&mut self, path: &Path) {
         let tr = self.tr();
         match storage::import_backup(path, tr) {
-            Ok(reminders) => {
-                if reminders.is_empty() {
+            Ok(imported) => {
+                if imported.reminders.is_empty() && imported.calendar_events.is_empty() {
                     self.toast(ToastKind::Info, tr.import_empty_file);
                 } else {
                     self.pending_import = Some(PendingImport {
                         path: path.to_path_buf(),
-                        reminders,
+                        reminders: imported.reminders,
+                        calendar_events: imported.calendar_events,
                     });
                 }
             }
@@ -675,12 +1184,19 @@ impl RemindersApp {
         let Some(pending) = self.pending_import.take() else {
             return;
         };
-        let (added, skipped) =
+        let (added_reminders, skipped_reminders) =
             storage::merge_reminders(&mut self.store.reminders, pending.reminders);
+        let (added_events, skipped_events) = storage::merge_calendar_events(
+            &mut self.store.calendar_events,
+            pending.calendar_events,
+        );
         self.persist();
         let tr = self.tr();
-        let added_text = tr.reminders_count(added);
-        let skipped_text = (skipped > 0).then(|| tr.reminders_count(skipped));
+        let added_text = tr.counts_pair(added_reminders, added_events);
+        let skipped_reminders = skipped_reminders;
+        let skipped_events = skipped_events;
+        let skipped_text = (skipped_reminders + skipped_events > 0)
+            .then(|| tr.skipped_summary(skipped_reminders, skipped_events));
         let message = tr.import_merged(&added_text, skipped_text.as_deref());
         self.toast(ToastKind::Success, message);
     }
@@ -689,11 +1205,14 @@ impl RemindersApp {
         let Some(pending) = self.pending_import.take() else {
             return;
         };
-        let count = pending.reminders.len();
+        let reminders = pending.reminders.len();
+        let events = pending.calendar_events.len();
         self.store.reminders = pending.reminders;
+        self.store.calendar_events = pending.calendar_events;
         self.persist();
         let tr = self.tr();
-        let message = tr.import_replaced(&tr.reminders_count(count));
+        let count_text = tr.counts_pair(reminders, events);
+        let message = tr.import_replaced(&count_text);
         self.toast(ToastKind::Success, message);
     }
 
@@ -854,6 +1373,7 @@ impl RemindersApp {
         }
         self.store.settings.language = language;
         self.persist();
+        self.builtin_packs = calendar::builtin_packs(language);
         self.rebuild_tray(ctx);
     }
 
@@ -893,6 +1413,7 @@ impl eframe::App for RemindersApp {
                 TrayCommand::Open => self.show_window(ctx),
                 TrayCommand::New => {
                     self.show_window(ctx);
+                    self.view = View::Reminders;
                     self.open_new_editor();
                 }
                 TrayCommand::Quit => {
@@ -914,6 +1435,7 @@ impl eframe::App for RemindersApp {
         }
 
         self.process_remote_events();
+        self.process_calendar_fetch();
 
         // Fechar a janela: esconde na bandeja ou encerra de verdade.
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -935,6 +1457,7 @@ impl eframe::App for RemindersApp {
         }
 
         self.process_due(ctx, self.now);
+        self.process_calendar_due(ctx);
         self.expire_toasts();
         ctx.request_repaint_after(Duration::from_secs(5));
     }
@@ -964,9 +1487,14 @@ impl eframe::App for RemindersApp {
             .show(ui, |ui| self.main_area(ui));
 
         self.editor_modal(&ctx);
+        self.event_editor_modal(&ctx);
         self.confirm_delete_modal(&ctx);
+        self.confirm_delete_event_modal(&ctx);
+        self.confirm_remove_pack_modal(&ctx);
         self.pending_import_modal(&ctx);
+        self.pending_event_import_modal(&ctx);
         self.settings_modal(&ctx);
+        self.event_popup_modal(&ctx);
         self.file_dialog_ui(&ctx);
         self.toasts_ui(&ctx);
 
@@ -1002,55 +1530,111 @@ impl RemindersApp {
             });
         });
 
-        ui.add_space(18.0);
-
-        if widgets::button_full(
-            ui,
-            &format!("+  {}", tr.new_reminder),
-            ButtonKind::Primary,
-            44.0,
-        )
-        .clicked()
-        {
-            self.open_new_editor();
-        }
-
         ui.add_space(16.0);
-        widgets::section_label(ui, tr.section_reminders);
-        ui.add_space(2.0);
 
-        let now = self.now;
-        let due_count = self.store.due_count(now);
-        let entries = [
-            (Filter::All, "📋", self.store.reminders.len()),
-            (Filter::Due, "⏰", due_count),
-            (Filter::Active, "✔", self.store.active_count()),
-            (Filter::Paused, "⏸", self.store.paused_count()),
-        ];
-        for (filter, glyph, count) in entries {
-            let danger = filter == Filter::Due && due_count > 0;
-            let selected = self.filter == filter;
-            if widgets::nav_item(ui, glyph, filter.label(tr), Some(count), selected, danger)
-                .clicked()
-            {
-                self.filter = filter;
+        let primary_label = if self.view == View::Reminders {
+            format!("+  {}", tr.new_reminder)
+        } else {
+            format!("+  {}", tr.new_event)
+        };
+        if widgets::button_full(ui, &primary_label, ButtonKind::Primary, 44.0).clicked() {
+            if self.view == View::Reminders {
+                self.open_new_editor();
+            } else {
+                self.open_new_event_editor(self.selected_date);
             }
         }
 
-        ui.add_space(12.0);
+        ui.add_space(14.0);
 
-        ui.add(
-            egui::TextEdit::singleline(&mut self.search)
-                .hint_text(
-                    RichText::new(format!("🔍  {}", tr.search_hint))
+        let calendar_active = self.view != View::Reminders;
+        if widgets::nav_section(
+            ui,
+            "📅",
+            tr.section_calendar,
+            self.calendar_expanded,
+            calendar_active,
+        )
+        .clicked()
+        {
+            self.calendar_expanded = !self.calendar_expanded;
+        }
+        if self.calendar_expanded {
+            if widgets::nav_sub_item(
+                ui,
+                "📆",
+                tr.nav_month,
+                None,
+                self.view == View::Calendar,
+                false,
+            )
+            .clicked()
+            {
+                self.view = View::Calendar;
+            }
+            if widgets::nav_sub_item(
+                ui,
+                "📚",
+                tr.nav_calendars,
+                Some(self.store.calendar_events.len()),
+                self.view == View::Calendars,
+                false,
+            )
+            .clicked()
+            {
+                self.view = View::Calendars;
+            }
+        }
+
+        ui.add_space(8.0);
+
+        let reminders_active = self.view == View::Reminders;
+        if widgets::nav_section(
+            ui,
+            "🔔",
+            tr.section_reminders,
+            self.reminders_expanded,
+            reminders_active,
+        )
+        .clicked()
+        {
+            self.reminders_expanded = !self.reminders_expanded;
+        }
+        if self.reminders_expanded {
+            let now = self.now;
+            let due_count = self.store.due_count(now);
+            let entries = [
+                (Filter::All, "📋", self.store.reminders.len()),
+                (Filter::Due, "⏰", due_count),
+                (Filter::Active, "✔", self.store.active_count()),
+                (Filter::Paused, "⏸", self.store.paused_count()),
+            ];
+            for (filter, glyph, count) in entries {
+                let danger = filter == Filter::Due && due_count > 0;
+                let selected = self.view == View::Reminders && self.filter == filter;
+                if widgets::nav_sub_item(ui, glyph, filter.label(tr), Some(count), selected, danger)
+                    .clicked()
+                {
+                    self.view = View::Reminders;
+                    self.filter = filter;
+                }
+            }
+            if self.view == View::Reminders {
+                ui.add_space(10.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text(
+                            RichText::new(format!("🔍  {}", tr.search_hint))
+                                .font(theme::regular(13.5))
+                                .color(theme::p().faint),
+                        )
                         .font(theme::regular(13.5))
-                        .color(theme::p().faint),
-                )
-                .font(theme::regular(13.5))
-                .text_color(theme::p().text)
-                .desired_width(f32::INFINITY)
-                .frame(widgets::input_frame()),
-        );
+                        .text_color(theme::p().text)
+                        .desired_width(f32::INFINITY)
+                        .frame(widgets::input_frame()),
+                );
+            }
+        }
 
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.add_space(2.0);
@@ -1085,6 +1669,15 @@ impl RemindersApp {
 
 impl RemindersApp {
     fn main_area(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        match self.view {
+            View::Calendar => self.calendar_view(ui, &ctx),
+            View::Calendars => self.calendars_view(ui, &ctx),
+            View::Reminders => self.reminders_view(ui),
+        }
+    }
+
+    fn reminders_view(&mut self, ui: &mut Ui) {
         let now = self.now;
         let tr = self.tr();
         let due_count = self.store.due_count(now);
@@ -1219,6 +1812,787 @@ impl RemindersApp {
                 CardAction::Toggle(id) => self.toggle_active(id),
                 CardAction::OpenLink(link) => self.open_link(&link),
             }
+        }
+    }
+
+    fn calendar_view(&mut self, ui: &mut Ui, ctx: &Context) {
+        let tr = self.tr();
+        let today = Local::now().date_naive();
+        let total_events = self.store.calendar_events.len();
+
+        // Cabeçalho
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(tr.calendar_title)
+                        .font(theme::bold(25.0))
+                        .color(theme::p().text),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(tr.calendar_sub(total_events))
+                        .font(theme::regular(13.5))
+                        .color(theme::p().muted),
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if widgets::button_sized(
+                    ui,
+                    &format!("+  {}", tr.new_event),
+                    ButtonKind::Primary,
+                    38.0,
+                    13.0,
+                )
+                .clicked()
+                {
+                    self.open_new_event_editor(self.selected_date);
+                }
+                ui.add_space(6.0);
+                if widgets::button_sized(ui, tr.calendar_today, ButtonKind::Secondary, 38.0, 13.0)
+                    .clicked()
+                {
+                    let now = Local::now().date_naive();
+                    self.selected_date = now;
+                    self.calendar_year = now.year();
+                    self.calendar_month = now.month();
+                }
+                ui.add_space(8.0);
+                if widgets::icon_button(ui, "›", ButtonKind::Ghost, 34.0)
+                    .on_hover_text(tr.next_month_hint)
+                    .clicked()
+                {
+                    if self.calendar_month == 12 {
+                        self.calendar_month = 1;
+                        self.calendar_year += 1;
+                    } else {
+                        self.calendar_month += 1;
+                    }
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "{} {}",
+                        tr.month_name_cap(self.calendar_month),
+                        self.calendar_year
+                    ))
+                    .font(theme::semibold(15.0))
+                    .color(theme::p().text),
+                );
+                if widgets::icon_button(ui, "‹", ButtonKind::Ghost, 34.0)
+                    .on_hover_text(tr.prev_month_hint)
+                    .clicked()
+                {
+                    if self.calendar_month == 1 {
+                        self.calendar_month = 12;
+                        self.calendar_year -= 1;
+                    } else {
+                        self.calendar_month -= 1;
+                    }
+                }
+            });
+        });
+
+        ui.add_space(14.0);
+
+        let year = self.calendar_year;
+        let month = self.calendar_month;
+        let selected_date = self.selected_date;
+        let available = ui.available_width();
+        let panel_width = 300.0;
+        let gap = 20.0;
+        let grid_width = (available - panel_width - gap).max(380.0);
+        let cell_gap = 5.0;
+        let cell_width = ((grid_width - cell_gap * 6.0) / 7.0).floor().max(36.0);
+        let cell_height = 76.0;
+
+        let mut clicked_date: Option<NaiveDate> = None;
+        let mut new_event_date: Option<NaiveDate> = None;
+        let mut card_action: Option<CardAction> = None;
+
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_ui_with_layout(
+                vec2(grid_width, ui.available_height()),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    // Dias da semana
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = cell_gap;
+                        for index in 0..7 {
+                            let (rect, _) =
+                                ui.allocate_exact_size(vec2(cell_width, 22.0), Sense::hover());
+                            let galley = ui.painter().layout_no_wrap(
+                                tr.weekday_short(index).to_string(),
+                                theme::semibold(11.5),
+                                theme::p().muted,
+                            );
+                            ui.painter().galley(
+                                pos2(
+                                    rect.center().x - galley.size().x / 2.0,
+                                    rect.center().y - galley.size().y / 2.0,
+                                ),
+                                galley,
+                                theme::p().muted,
+                            );
+                        }
+                    });
+                    ui.add_space(4.0);
+
+                    let first = NaiveDate::from_ymd_opt(year, month, 1)
+                        .unwrap_or_else(|| Local::now().date_naive());
+                    let offset = first.weekday().num_days_from_monday() as i64;
+                    let grid_start = first - ChronoDuration::days(offset);
+                    let palette = theme::p();
+
+                    for week in 0..6 {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = cell_gap;
+                            for day in 0..7 {
+                                let date =
+                                    grid_start + ChronoDuration::days(i64::from(week * 7 + day));
+                                let events: Vec<(String, u32, u32)> = self
+                                    .store
+                                    .events_on(date)
+                                    .into_iter()
+                                    .map(|e| (e.title.clone(), e.hour, e.minute))
+                                    .collect();
+                                let (rect, response) = ui.allocate_exact_size(
+                                    vec2(cell_width, cell_height),
+                                    Sense::click(),
+                                );
+                                let selected = date == selected_date;
+                                let is_today = date == today;
+                                let in_month = date.month() == month && date.year() == year;
+                                let hovered = response.hovered();
+
+                                let fill = if selected {
+                                    theme::alpha(palette.accent, if palette.dark { 46 } else { 26 })
+                                } else if hovered {
+                                    palette.surface_2
+                                } else if in_month {
+                                    palette.surface
+                                } else {
+                                    Color32::TRANSPARENT
+                                };
+                                let painter = ui.painter().clone();
+                                if fill != Color32::TRANSPARENT {
+                                    painter.rect_filled(rect, theme::rounded(10), fill);
+                                }
+                                let stroke = if selected {
+                                    Some(Stroke::new(1.5, palette.accent))
+                                } else if is_today {
+                                    Some(Stroke::new(1.0, theme::alpha(palette.accent, 160)))
+                                } else if in_month {
+                                    Some(Stroke::new(1.0, palette.border))
+                                } else {
+                                    None
+                                };
+                                if let Some(stroke) = stroke {
+                                    painter.rect_stroke(
+                                        rect,
+                                        theme::rounded(10),
+                                        stroke,
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+
+                                let day_color = if selected {
+                                    palette.text
+                                } else if is_today {
+                                    palette.accent_hover
+                                } else if in_month {
+                                    palette.text_soft
+                                } else {
+                                    palette.faint
+                                };
+                                let number_font = if is_today || selected {
+                                    theme::semibold(13.5)
+                                } else {
+                                    theme::regular(13.0)
+                                };
+                                let number = painter.layout_no_wrap(
+                                    date.day().to_string(),
+                                    number_font,
+                                    day_color,
+                                );
+                                painter.galley(
+                                    pos2(rect.left() + 8.0, rect.top() + 5.0),
+                                    number,
+                                    day_color,
+                                );
+                                if is_today {
+                                    let dot = pos2(rect.right() - 10.0, rect.top() + 12.0);
+                                    painter.circle_filled(dot, 2.6, palette.accent);
+                                }
+
+                                let max_chars =
+                                    (((cell_width - 18.0) / 5.7).floor() as usize).max(3);
+                                for (index, (title, _, _)) in events.iter().take(2).enumerate() {
+                                    let chip_top = rect.top() + 26.0 + index as f32 * 17.0;
+                                    let chip_rect = Rect::from_min_max(
+                                        pos2(rect.left() + 5.0, chip_top),
+                                        pos2(rect.right() - 5.0, chip_top + 14.0),
+                                    );
+                                    let chip_bg = if selected {
+                                        theme::alpha(palette.accent, 90)
+                                    } else {
+                                        theme::accent_soft()
+                                    };
+                                    painter.rect_filled(chip_rect, theme::rounded(5), chip_bg);
+                                    let chip_text = truncate_chars(title, max_chars);
+                                    let chip_color = if selected {
+                                        palette.text
+                                    } else {
+                                        palette.accent_hover
+                                    };
+                                    let galley = painter.layout_no_wrap(
+                                        chip_text,
+                                        theme::medium(9.8),
+                                        chip_color,
+                                    );
+                                    let clipped = painter.with_clip_rect(chip_rect);
+                                    clipped.galley(
+                                        pos2(
+                                            chip_rect.left() + 4.0,
+                                            chip_rect.center().y - galley.size().y / 2.0,
+                                        ),
+                                        galley,
+                                        chip_color,
+                                    );
+                                }
+                                if events.len() > 2 {
+                                    let more = painter.layout_no_wrap(
+                                        format!("+{}", events.len() - 2),
+                                        theme::semibold(9.5),
+                                        palette.muted,
+                                    );
+                                    painter.galley(
+                                        pos2(
+                                            rect.left() + 8.0,
+                                            rect.top() + 26.0 + 2.0 * 17.0 + 1.0,
+                                        ),
+                                        more,
+                                        palette.muted,
+                                    );
+                                }
+
+                                let response =
+                                    response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if response.clicked() {
+                                    clicked_date = Some(date);
+                                }
+                                if response.double_clicked() {
+                                    new_event_date = Some(date);
+                                }
+                            }
+                        });
+                        ui.add_space(cell_gap);
+                    }
+
+                    if total_events == 0 {
+                        ui.add_space(10.0);
+                        ui.add(
+                            Label::new(
+                                RichText::new(format!(
+                                    "{} — {}",
+                                    tr.calendar_empty_title, tr.calendar_empty_body
+                                ))
+                                .font(theme::regular(12.0))
+                                .color(theme::p().muted),
+                            )
+                            .wrap(),
+                        );
+                    }
+                },
+            );
+
+            ui.add_space(gap);
+
+            let day_events: Vec<CalendarEvent> = self
+                .store
+                .events_on(selected_date)
+                .into_iter()
+                .cloned()
+                .collect();
+            ui.allocate_ui_with_layout(
+                vec2(panel_width, ui.available_height()),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(panel_width);
+                    ui.label(
+                        RichText::new(tr.format_date_long(selected_date))
+                            .font(theme::semibold(15.0))
+                            .color(theme::p().text),
+                    );
+                    ui.add_space(8.0);
+
+                    if day_events.is_empty() {
+                        egui::Frame::new()
+                            .fill(theme::p().surface)
+                            .corner_radius(theme::rounded(14))
+                            .inner_margin(Margin::same(16))
+                            .stroke(Stroke::new(1.0, theme::p().border))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new("📅")
+                                        .font(theme::semibold(22.0))
+                                        .color(theme::p().faint),
+                                );
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(tr.selected_day_empty)
+                                        .font(theme::regular(13.0))
+                                        .color(theme::p().muted),
+                                );
+                            });
+                    } else {
+                        ScrollArea::vertical()
+                            .id_salt("calendar-day-scroll")
+                            .auto_shrink([false, false])
+                            .max_height((ui.available_height() - 52.0).max(120.0))
+                            .show(ui, |ui| {
+                                ui.set_max_width(panel_width - 10.0);
+                                for event in &day_events {
+                                    egui::Frame::new()
+                                        .fill(theme::p().surface)
+                                        .corner_radius(theme::rounded(14))
+                                        .inner_margin(Margin::same(12))
+                                        .stroke(Stroke::new(1.0, theme::p().border))
+                                        .show(ui, |ui| {
+                                            if let Some(url) = &event.image {
+                                                if let Some(texture) =
+                                                    self.texture_for_image(ctx, url)
+                                                {
+                                                    let width = (panel_width - 40.0).max(120.0);
+                                                    draw_cover_image(
+                                                        ui,
+                                                        &texture,
+                                                        vec2(width, 118.0),
+                                                    );
+                                                    ui.add_space(8.0);
+                                                }
+                                            }
+                                            ui.horizontal(|ui| {
+                                                widgets::chip(
+                                                    ui,
+                                                    &tr.format_time(event.hour, event.minute),
+                                                    theme::p().accent_hover,
+                                                    theme::accent_soft(),
+                                                    Some(theme::alpha(theme::p().accent, 70)),
+                                                );
+                                                if let Some(source) =
+                                                    tr.event_source(event.source.as_deref())
+                                                {
+                                                    widgets::chip(
+                                                        ui,
+                                                        &source,
+                                                        theme::p().muted,
+                                                        theme::p().surface_2,
+                                                        Some(theme::p().border),
+                                                    );
+                                                }
+                                            });
+                                            ui.add_space(6.0);
+                                            ui.add(
+                                                Label::new(
+                                                    RichText::new(&event.title)
+                                                        .font(theme::semibold(14.5))
+                                                        .color(theme::p().text),
+                                                )
+                                                .wrap(),
+                                            );
+                                            if !event.description.is_empty() {
+                                                ui.add_space(3.0);
+                                                ui.add(
+                                                    Label::new(
+                                                        RichText::new(&event.description)
+                                                            .font(theme::regular(12.5))
+                                                            .color(theme::p().muted),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                            }
+                                            ui.add_space(8.0);
+                                            ui.horizontal(|ui| {
+                                                if widgets::button_sized(
+                                                    ui,
+                                                    tr.edit,
+                                                    ButtonKind::Secondary,
+                                                    30.0,
+                                                    12.0,
+                                                )
+                                                .clicked()
+                                                {
+                                                    card_action = Some(CardAction::Edit(event.id));
+                                                }
+                                                if widgets::button_sized(
+                                                    ui,
+                                                    tr.delete_confirm,
+                                                    ButtonKind::DangerGhost,
+                                                    30.0,
+                                                    12.0,
+                                                )
+                                                .clicked()
+                                                {
+                                                    card_action =
+                                                        Some(CardAction::Delete(event.id));
+                                                }
+                                            });
+                                        });
+                                    ui.add_space(10.0);
+                                }
+                            });
+                    }
+
+                    ui.add_space(8.0);
+                    if widgets::button_full(
+                        ui,
+                        &format!("+  {}", tr.new_event_on_day),
+                        ButtonKind::Secondary,
+                        36.0,
+                    )
+                    .clicked()
+                    {
+                        new_event_date = Some(selected_date);
+                    }
+                },
+            );
+        });
+
+        if let Some(date) = clicked_date {
+            self.selected_date = date;
+            if date.month() != self.calendar_month || date.year() != self.calendar_year {
+                self.calendar_year = date.year();
+                self.calendar_month = date.month();
+            }
+        }
+        if let Some(date) = new_event_date {
+            self.selected_date = date;
+            self.open_new_event_editor(date);
+        }
+        if let Some(action) = card_action {
+            match action {
+                CardAction::Edit(id) => self.open_edit_event_editor(id),
+                CardAction::Delete(id) => self.confirm_delete_event = Some(id),
+                _ => {}
+            }
+        }
+    }
+
+    fn calendars_view(&mut self, ui: &mut Ui, ctx: &Context) {
+        let tr = self.tr();
+        let today = Local::now().date_naive();
+        let total_events = self.store.calendar_events.len();
+
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(tr.calendars_title)
+                        .font(theme::bold(25.0))
+                        .color(theme::p().text),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(tr.calendars_subtitle)
+                        .font(theme::regular(13.5))
+                        .color(theme::p().muted),
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                widgets::chip(
+                    ui,
+                    &format!("📅  {}", tr.events_count(total_events)),
+                    theme::p().muted,
+                    theme::p().surface,
+                    Some(theme::p().border),
+                );
+            });
+        });
+
+        ui.add_space(14.0);
+
+        let packs = self.builtin_packs.clone();
+        let mut activate_pack: Option<String> = None;
+        let mut remove_pack: Option<String> = None;
+        let mut start_url = false;
+        let mut pick_file = false;
+        let mut export_events = false;
+        let mut edit_event: Option<Uuid> = None;
+        let mut delete_event: Option<Uuid> = None;
+
+        ScrollArea::vertical()
+            .id_salt("calendars-scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_max_width((ui.available_width() - 8.0).max(200.0));
+                widgets::section_label(ui, tr.section_builtin_calendars);
+                ui.add_space(4.0);
+
+                for pack in &packs {
+                    let active = calendar::pack_active(&self.store.calendar_events, pack.id);
+                    egui::Frame::new()
+                        .fill(theme::p().surface)
+                        .corner_radius(theme::rounded(14))
+                        .inner_margin(Margin::symmetric(16, 14))
+                        .stroke(Stroke::new(1.0, theme::p().border))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(pack.name)
+                                            .font(theme::semibold(15.0))
+                                            .color(theme::p().text),
+                                    );
+                                    ui.add(
+                                        Label::new(
+                                            RichText::new(pack.description)
+                                                .font(theme::regular(12.5))
+                                                .color(theme::p().muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        RichText::new(tr.events_count(pack.events.len()))
+                                            .font(theme::regular(11.5))
+                                            .color(theme::p().faint),
+                                    );
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if active {
+                                        if widgets::button_sized(
+                                            ui,
+                                            tr.builtin_remove,
+                                            ButtonKind::DangerGhost,
+                                            34.0,
+                                            12.5,
+                                        )
+                                        .clicked()
+                                        {
+                                            remove_pack = Some(pack.id.to_string());
+                                        }
+                                        widgets::chip(
+                                            ui,
+                                            &format!("✓  {}", tr.builtin_active),
+                                            theme::p().success_bright,
+                                            theme::p().surface_2,
+                                            Some(theme::alpha(theme::p().success, 120)),
+                                        );
+                                    } else if widgets::button_sized(
+                                        ui,
+                                        tr.builtin_activate,
+                                        ButtonKind::Primary,
+                                        34.0,
+                                        12.5,
+                                    )
+                                    .clicked()
+                                    {
+                                        activate_pack = Some(pack.id.to_string());
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(10.0);
+                }
+
+                ui.add_space(8.0);
+                widgets::section_label(ui, tr.section_import_calendar);
+                ui.add_space(4.0);
+                egui::Frame::new()
+                    .fill(theme::p().surface)
+                    .corner_radius(theme::rounded(14))
+                    .inner_margin(Margin::symmetric(16, 14))
+                    .stroke(Stroke::new(1.0, theme::p().border))
+                    .show(ui, |ui| {
+                        modal_label(ui, tr.import_url_label);
+                        widgets::text_input(ui, &mut self.calendar_url, tr.import_url_hint);
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            let label = if self.calendar_fetching {
+                                tr.import_fetching
+                            } else {
+                                tr.import_url_button
+                            };
+                            if widgets::button_sized(
+                                ui,
+                                &format!("🌐  {label}"),
+                                ButtonKind::Primary,
+                                36.0,
+                                12.5,
+                            )
+                            .clicked()
+                                && !self.calendar_fetching
+                            {
+                                start_url = true;
+                            }
+                            if widgets::button_sized(
+                                ui,
+                                &format!("📂  {}", tr.import_file_button),
+                                ButtonKind::Secondary,
+                                36.0,
+                                12.5,
+                            )
+                            .clicked()
+                            {
+                                pick_file = true;
+                            }
+                            if widgets::button_sized(
+                                ui,
+                                &format!("📤  {}", tr.export_events_button),
+                                ButtonKind::Secondary,
+                                36.0,
+                                12.5,
+                            )
+                            .clicked()
+                            {
+                                export_events = true;
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.add(
+                            Label::new(
+                                RichText::new(tr.calendar_import_hint)
+                                    .font(theme::regular(12.0))
+                                    .color(theme::p().muted),
+                            )
+                            .wrap(),
+                        );
+                    });
+
+                ui.add_space(16.0);
+                widgets::section_label(ui, tr.section_my_events);
+                ui.add_space(4.0);
+
+                if self.store.calendar_events.is_empty() {
+                    egui::Frame::new()
+                        .fill(theme::p().surface)
+                        .corner_radius(theme::rounded(14))
+                        .inner_margin(Margin::same(18))
+                        .stroke(Stroke::new(1.0, theme::p().border))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(tr.no_events_yet)
+                                    .font(theme::regular(13.0))
+                                    .color(theme::p().muted),
+                            );
+                        });
+                } else {
+                    let events: Vec<CalendarEvent> = self
+                        .store
+                        .sorted_events(today)
+                        .into_iter()
+                        .cloned()
+                        .collect();
+                    for event in &events {
+                        egui::Frame::new()
+                            .fill(theme::p().surface)
+                            .corner_radius(theme::rounded(14))
+                            .inner_margin(Margin::symmetric(14, 12))
+                            .stroke(Stroke::new(1.0, theme::p().border))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    if let Some(url) = &event.image {
+                                        if let Some(texture) = self.texture_for_image(ctx, url) {
+                                            draw_cover_image(ui, &texture, vec2(96.0, 60.0));
+                                            ui.add_space(4.0);
+                                        }
+                                    }
+                                    ui.vertical(|ui| {
+                                        ui.add(
+                                            Label::new(
+                                                RichText::new(&event.title)
+                                                    .font(theme::semibold(14.0))
+                                                    .color(theme::p().text),
+                                            )
+                                            .wrap(),
+                                        );
+                                        let date_text = event
+                                            .next_occurrence(today)
+                                            .map(|d| tr.format_date_short(d))
+                                            .unwrap_or_else(|| tr.every_year.to_string());
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{}  •  {}",
+                                                date_text,
+                                                tr.format_time(event.hour, event.minute)
+                                            ))
+                                            .font(theme::regular(12.0))
+                                            .color(theme::p().accent_hover),
+                                        );
+                                        if !event.description.is_empty() {
+                                            ui.add(
+                                                Label::new(
+                                                    RichText::new(&event.description)
+                                                        .font(theme::regular(12.0))
+                                                        .color(theme::p().muted),
+                                                )
+                                                .wrap(),
+                                            );
+                                        }
+                                        if let Some(source) =
+                                            tr.event_source(event.source.as_deref())
+                                        {
+                                            ui.add_space(3.0);
+                                            widgets::chip(
+                                                ui,
+                                                &source,
+                                                theme::p().muted,
+                                                theme::p().surface_2,
+                                                Some(theme::p().border),
+                                            );
+                                        }
+                                    });
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if widgets::button_sized(
+                                            ui,
+                                            tr.delete_confirm,
+                                            ButtonKind::DangerGhost,
+                                            30.0,
+                                            12.0,
+                                        )
+                                        .clicked()
+                                        {
+                                            delete_event = Some(event.id);
+                                        }
+                                        if widgets::button_sized(
+                                            ui,
+                                            tr.edit,
+                                            ButtonKind::Secondary,
+                                            30.0,
+                                            12.0,
+                                        )
+                                        .clicked()
+                                        {
+                                            edit_event = Some(event.id);
+                                        }
+                                    });
+                                });
+                            });
+                        ui.add_space(8.0);
+                    }
+                }
+                ui.add_space(12.0);
+            });
+
+        if let Some(pack_id) = activate_pack {
+            self.activate_builtin(&pack_id);
+        }
+        if let Some(pack_id) = remove_pack {
+            self.confirm_remove_pack = Some(pack_id);
+        }
+        if start_url {
+            self.start_calendar_fetch(ctx);
+        }
+        if pick_file {
+            self.begin_calendar_import_file();
+        }
+        if export_events {
+            self.begin_calendar_export();
+        }
+        if let Some(id) = edit_event {
+            self.open_edit_event_editor(id);
+        }
+        if let Some(id) = delete_event {
+            self.confirm_delete_event = Some(id);
         }
     }
 
@@ -1614,6 +2988,9 @@ fn modal_title(ui: &mut Ui, title: &str, subtitle: &str) {
 
 impl RemindersApp {
     fn editor_modal(&mut self, ctx: &Context) {
+        if self.file_dialog.is_some() {
+            return;
+        }
         let now = self.now;
         let tr = self.tr();
         let mut close = false;
@@ -1966,13 +3343,22 @@ impl RemindersApp {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| pending.path.display().to_string());
         let tr = self.tr();
-        let incoming_count = pending.reminders.len();
-        let current_count = self.store.reminders.len();
-        let new_count = pending
+        let incoming_reminders = pending.reminders.len();
+        let incoming_events = pending.calendar_events.len();
+        let current_reminders = self.store.reminders.len();
+        let current_events = self.store.calendar_events.len();
+        let new_reminders = pending
             .reminders
             .iter()
             .filter(|r| !self.store.reminders.iter().any(|c| c.id == r.id))
             .count();
+        let new_events = pending
+            .calendar_events
+            .iter()
+            .filter(|e| !self.store.calendar_events.iter().any(|c| c.id == e.id))
+            .count();
+        let new_count = new_reminders + new_events;
+        let incoming_count = incoming_reminders + incoming_events;
         let duplicate_count = incoming_count.saturating_sub(new_count);
 
         let mut choice: Option<ImportChoice> = None;
@@ -1997,8 +3383,10 @@ impl RemindersApp {
                         );
                         ui.label(
                             RichText::new(tr.import_counts(
-                                &capitalize_first(&tr.reminders_count(incoming_count)),
-                                &tr.reminders_count(current_count),
+                                &capitalize_first(
+                                    &tr.counts_pair(incoming_reminders, incoming_events),
+                                ),
+                                &tr.counts_pair(current_reminders, current_events),
                             ))
                             .font(theme::regular(12.5))
                             .color(theme::p().muted),
@@ -2029,9 +3417,11 @@ impl RemindersApp {
                     choice = Some(ImportChoice::Replace);
                 }
                 ui.label(
-                    RichText::new(tr.replace_note(&tr.reminders_count(current_count)))
-                        .font(theme::regular(12.0))
-                        .color(theme::p().muted),
+                    RichText::new(
+                        tr.replace_note(&tr.counts_pair(current_reminders, current_events)),
+                    )
+                    .font(theme::regular(12.0))
+                    .color(theme::p().muted),
                 );
 
                 ui.add_space(18.0);
@@ -2055,6 +3445,649 @@ impl RemindersApp {
             Some(ImportChoice::Replace) => self.apply_import_replace(),
             Some(ImportChoice::Cancel) => self.pending_import = None,
             None => {}
+        }
+    }
+
+    fn pending_event_import_modal(&mut self, ctx: &Context) {
+        let Some(pending) = self.pending_event_import.as_ref() else {
+            return;
+        };
+        let tr = self.tr();
+        let incoming_count = pending.events.len();
+        let current_count = self.store.calendar_events.len();
+        let new_count = pending
+            .events
+            .iter()
+            .filter(|e| !self.store.calendar_events.iter().any(|c| c.id == e.id))
+            .count();
+        let duplicate_count = incoming_count.saturating_sub(new_count);
+        let calendar_name = pending
+            .name
+            .clone()
+            .unwrap_or_else(|| tr.calendar_title.to_string());
+
+        let mut choice: Option<ImportChoice> = None;
+
+        let response = egui::Modal::new(Id::unique("calendar-import-modal"))
+            .frame(modal_frame())
+            .backdrop_color(theme::p().backdrop)
+            .show(ctx, |ui| {
+                ui.set_width(470.0);
+                modal_title(ui, tr.calendar_import_title, tr.calendar_import_subtitle);
+
+                egui::Frame::new()
+                    .fill(theme::p().surface_2)
+                    .corner_radius(theme::rounded(12))
+                    .inner_margin(Margin::symmetric(14, 11))
+                    .stroke(Stroke::new(1.0, theme::p().border))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(format!("📅  {calendar_name}"))
+                                .font(theme::semibold(13.0))
+                                .color(theme::p().text),
+                        );
+                        ui.label(
+                            RichText::new(tr.import_counts(
+                                &capitalize_first(&tr.events_count(incoming_count)),
+                                &tr.events_count(current_count),
+                            ))
+                            .font(theme::regular(12.5))
+                            .color(theme::p().muted),
+                        );
+                    });
+
+                ui.add_space(14.0);
+                if widgets::button_full(ui, &tr.merge_button(new_count), ButtonKind::Primary, 42.0)
+                    .clicked()
+                {
+                    choice = Some(ImportChoice::Merge);
+                }
+                let merge_note = if new_count == 0 {
+                    tr.calendar_merge_note_none(incoming_count)
+                } else if duplicate_count == 0 {
+                    tr.calendar_merge_note_all_new()
+                } else {
+                    tr.calendar_merge_note_some(duplicate_count)
+                };
+                ui.label(
+                    RichText::new(merge_note)
+                        .font(theme::regular(12.0))
+                        .color(theme::p().muted),
+                );
+
+                ui.add_space(12.0);
+                if widgets::button_full(ui, tr.calendar_replace_button, ButtonKind::Danger, 42.0)
+                    .clicked()
+                {
+                    choice = Some(ImportChoice::Replace);
+                }
+                ui.label(
+                    RichText::new(tr.calendar_replace_note(&tr.events_count(current_count)))
+                        .font(theme::regular(12.0))
+                        .color(theme::p().muted),
+                );
+
+                ui.add_space(18.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button_sized(ui, tr.cancel, ButtonKind::Secondary, 38.0, 13.5)
+                            .clicked()
+                        {
+                            choice = Some(ImportChoice::Cancel);
+                        }
+                    });
+                });
+            });
+
+        if choice.is_none() && response.should_close() {
+            choice = Some(ImportChoice::Cancel);
+        }
+
+        match choice {
+            Some(ImportChoice::Merge) => {
+                if let Some(pending) = self.pending_event_import.take() {
+                    let (added, _) = storage::merge_calendar_events(
+                        &mut self.store.calendar_events,
+                        pending.events,
+                    );
+                    self.persist();
+                    let source = pending
+                        .name
+                        .unwrap_or_else(|| self.tr().event_source_imported.to_string());
+                    let tr = self.tr();
+                    let message = tr.calendar_imported_toast(&tr.events_count(added), &source);
+                    self.toast(ToastKind::Success, message);
+                }
+            }
+            Some(ImportChoice::Replace) => {
+                if let Some(pending) = self.pending_event_import.take() {
+                    let count = pending.events.len();
+                    self.store.calendar_events = pending.events;
+                    self.persist();
+                    let source = pending
+                        .name
+                        .unwrap_or_else(|| self.tr().event_source_imported.to_string());
+                    let tr = self.tr();
+                    let message = tr.calendar_imported_toast(&tr.events_count(count), &source);
+                    self.toast(ToastKind::Success, message);
+                }
+            }
+            Some(ImportChoice::Cancel) => self.pending_event_import = None,
+            None => {}
+        }
+    }
+
+    fn event_editor_modal(&mut self, ctx: &Context) {
+        if self.file_dialog.is_some() {
+            return;
+        }
+        let Some(mut editor) = self.event_editor.take() else {
+            return;
+        };
+        let tr = self.tr();
+        let is_new = matches!(editor.target, EditorTarget::New);
+        let mut close = false;
+        let mut submit = false;
+        let mut choose_image = false;
+        let mut remove_image = false;
+        let mut clear_easter = false;
+        let image_texture = editor
+            .image
+            .as_ref()
+            .and_then(|url| self.texture_for_image(ctx, url));
+
+        let response = egui::Modal::new(Id::unique("event-editor-modal"))
+            .frame(modal_frame())
+            .backdrop_color(theme::p().backdrop)
+            .show(ctx, |ui| {
+                ui.set_width(540.0);
+                if is_new {
+                    modal_title(ui, tr.event_editor_new_title, tr.event_editor_new_subtitle);
+                } else {
+                    modal_title(
+                        ui,
+                        tr.event_editor_edit_title,
+                        tr.event_editor_edit_subtitle,
+                    );
+                }
+
+                let body_max_height = (ctx.content_rect().height() - 224.0).max(200.0);
+                ScrollArea::vertical()
+                    .id_salt(("event-editor-scroll", editor.session))
+                    .max_height(body_max_height)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.set_max_width((ui.available_width() - 14.0).max(120.0));
+                        modal_label(ui, tr.label_title);
+                        let title_response =
+                            widgets::text_input(ui, &mut editor.title, tr.event_title_hint);
+                        if editor.focus_title {
+                            title_response.request_focus();
+                            editor.focus_title = false;
+                        }
+                        if title_response.lost_focus()
+                            && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift)
+                        {
+                            submit = true;
+                        }
+
+                        ui.add_space(12.0);
+                        modal_label(ui, tr.label_event_description);
+                        widgets::text_area(
+                            ui,
+                            &mut editor.description,
+                            tr.event_description_hint,
+                            3,
+                        );
+
+                        ui.add_space(14.0);
+                        modal_label(ui, tr.label_event_date);
+                        ui.add_space(4.0);
+                        if editor.easter_offset.is_some() {
+                            egui::Frame::new()
+                                .fill(theme::accent_soft())
+                                .corner_radius(theme::rounded(12))
+                                .inner_margin(Margin::symmetric(14, 11))
+                                .stroke(Stroke::new(1.0, theme::alpha(theme::p().accent, 70)))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(format!("🐣  {}", tr.event_movable_badge))
+                                            .font(theme::semibold(13.0))
+                                            .color(theme::p().text),
+                                    );
+                                    ui.add(
+                                        Label::new(
+                                            RichText::new(tr.event_movable_desc)
+                                                .font(theme::regular(12.0))
+                                                .color(theme::p().text_soft),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(6.0);
+                                    if widgets::button_sized(
+                                        ui,
+                                        tr.event_use_fixed_date,
+                                        ButtonKind::Secondary,
+                                        30.0,
+                                        12.0,
+                                    )
+                                    .clicked()
+                                    {
+                                        clear_easter = true;
+                                    }
+                                });
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(tr.label_month)
+                                        .font(theme::regular(12.5))
+                                        .color(theme::p().muted),
+                                );
+                                egui::ComboBox::from_id_salt(("event-month", editor.session))
+                                    .selected_text(
+                                        RichText::new(tr.month_name_cap(editor.month))
+                                            .color(theme::p().text),
+                                    )
+                                    .width(150.0)
+                                    .show_ui(ui, |ui| {
+                                        for month in 1..=12u32 {
+                                            ui.selectable_value(
+                                                &mut editor.month,
+                                                month,
+                                                tr.month_name_cap(month),
+                                            );
+                                        }
+                                    });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(tr.label_day)
+                                        .font(theme::regular(12.5))
+                                        .color(theme::p().muted),
+                                );
+                                let max_day = days_in_month(2024, editor.month);
+                                if editor.day > max_day {
+                                    editor.day = max_day;
+                                }
+                                widgets::number_input(ui, &mut editor.day, 44.0, 1..=max_day);
+                            });
+                        }
+
+                        ui.add_space(10.0);
+                        modal_label(ui, tr.label_time);
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            widgets::number_input(ui, &mut editor.hour, 50.0, 0..=23);
+                            ui.label(
+                                RichText::new(":")
+                                    .font(theme::semibold(16.0))
+                                    .color(theme::p().muted),
+                            );
+                            widgets::number_input(ui, &mut editor.minute, 50.0, 0..=59);
+                        });
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(tr.event_repeats_note)
+                                .font(theme::regular(12.0))
+                                .color(theme::p().muted),
+                        );
+
+                        ui.add_space(14.0);
+                        modal_label(ui, tr.label_event_image);
+                        ui.add_space(4.0);
+                        if let Some(texture) = &image_texture {
+                            let width = (ui.available_width() - 4.0).clamp(200.0, 420.0);
+                            draw_cover_image(ui, texture, vec2(width, 170.0));
+                            ui.add_space(6.0);
+                        }
+                        ui.horizontal(|ui| {
+                            if widgets::button_sized(
+                                ui,
+                                &format!("🖼  {}", tr.event_image_choose),
+                                ButtonKind::Secondary,
+                                34.0,
+                                12.5,
+                            )
+                            .clicked()
+                            {
+                                choose_image = true;
+                            }
+                            if editor.image.is_some()
+                                && widgets::button_sized(
+                                    ui,
+                                    tr.event_image_remove,
+                                    ButtonKind::DangerGhost,
+                                    34.0,
+                                    12.5,
+                                )
+                                .clicked()
+                            {
+                                remove_image = true;
+                            }
+                        });
+                        ui.label(
+                            RichText::new(tr.event_image_hint)
+                                .font(theme::regular(11.5))
+                                .color(theme::p().faint),
+                        );
+
+                        if let Some(error) = &editor.error {
+                            ui.add_space(12.0);
+                            egui::Frame::new()
+                                .fill(theme::danger_soft())
+                                .corner_radius(theme::rounded(10))
+                                .inner_margin(Margin::symmetric(12, 9))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(format!("⚠  {error}"))
+                                            .font(theme::medium(13.0))
+                                            .color(theme::p().danger_bright),
+                                    );
+                                });
+                        }
+                    });
+
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let save_label = if is_new {
+                            tr.save_event_new
+                        } else {
+                            tr.save_edit
+                        };
+                        if widgets::button_sized(ui, save_label, ButtonKind::Primary, 40.0, 14.0)
+                            .clicked()
+                        {
+                            submit = true;
+                        }
+                        if widgets::button_sized(ui, tr.cancel, ButtonKind::Secondary, 40.0, 13.5)
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(tr.esc_cancel)
+                                    .font(theme::regular(12.0))
+                                    .color(theme::p().faint),
+                            );
+                        });
+                    });
+                });
+            });
+
+        if response.should_close() {
+            close = true;
+        }
+        if clear_easter {
+            editor.easter_offset = None;
+        }
+        if remove_image {
+            editor.image = None;
+        }
+        if submit {
+            self.event_editor = Some(editor);
+            self.submit_event_editor();
+        } else if !close {
+            self.event_editor = Some(editor);
+            if choose_image {
+                self.begin_event_image_pick();
+            }
+        }
+    }
+
+    fn confirm_delete_event_modal(&mut self, ctx: &Context) {
+        let Some(id) = self.confirm_delete_event else {
+            return;
+        };
+        let tr = self.tr();
+        let title = self
+            .store
+            .calendar_events
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.title.clone())
+            .unwrap_or_default();
+        let mut confirmed = false;
+        let mut cancelled = false;
+
+        let response = egui::Modal::new(Id::unique("confirm-delete-event-modal"))
+            .frame(modal_frame())
+            .backdrop_color(theme::p().backdrop)
+            .show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(
+                    RichText::new("🗑")
+                        .font(theme::bold(30.0))
+                        .color(theme::p().danger),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(tr.delete_event_title)
+                        .font(theme::bold(19.0))
+                        .color(theme::p().text),
+                );
+                ui.add_space(6.0);
+                ui.add(
+                    Label::new(
+                        RichText::new(tr.delete_event_body(&title))
+                            .font(theme::regular(13.5))
+                            .color(theme::p().muted),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(20.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button_sized(
+                            ui,
+                            tr.delete_confirm,
+                            ButtonKind::Danger,
+                            40.0,
+                            14.0,
+                        )
+                        .clicked()
+                        {
+                            confirmed = true;
+                        }
+                        if widgets::button_sized(ui, tr.cancel, ButtonKind::Secondary, 40.0, 13.5)
+                            .clicked()
+                        {
+                            cancelled = true;
+                        }
+                    });
+                });
+            });
+
+        if confirmed {
+            self.confirm_delete_event = None;
+            self.delete_event(id);
+        } else if cancelled || response.should_close() {
+            self.confirm_delete_event = None;
+        }
+    }
+
+    fn confirm_remove_pack_modal(&mut self, ctx: &Context) {
+        let Some(pack_id) = self.confirm_remove_pack.clone() else {
+            return;
+        };
+        let tr = self.tr();
+        let pack_name = self
+            .builtin_packs
+            .iter()
+            .find(|p| p.id == pack_id)
+            .map(|p| p.name.to_string())
+            .unwrap_or_else(|| pack_id.clone());
+        let count = self
+            .store
+            .calendar_events
+            .iter()
+            .filter(|e| e.source.as_deref() == Some(pack_id.as_str()))
+            .count();
+        let count_text = tr.events_count(count);
+        let mut confirmed = false;
+        let mut cancelled = false;
+
+        let response = egui::Modal::new(Id::unique("confirm-remove-pack-modal"))
+            .frame(modal_frame())
+            .backdrop_color(theme::p().backdrop)
+            .show(ctx, |ui| {
+                ui.set_width(430.0);
+                ui.label(
+                    RichText::new("📅")
+                        .font(theme::bold(28.0))
+                        .color(theme::p().warning),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(tr.remove_pack_title)
+                        .font(theme::bold(19.0))
+                        .color(theme::p().text),
+                );
+                ui.add_space(6.0);
+                ui.add(
+                    Label::new(
+                        RichText::new(tr.remove_pack_body(&pack_name, &count_text))
+                            .font(theme::regular(13.5))
+                            .color(theme::p().muted),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(20.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button_sized(
+                            ui,
+                            tr.builtin_remove,
+                            ButtonKind::Danger,
+                            40.0,
+                            14.0,
+                        )
+                        .clicked()
+                        {
+                            confirmed = true;
+                        }
+                        if widgets::button_sized(ui, tr.cancel, ButtonKind::Secondary, 40.0, 13.5)
+                            .clicked()
+                        {
+                            cancelled = true;
+                        }
+                    });
+                });
+            });
+
+        if confirmed {
+            self.confirm_remove_pack = None;
+            self.remove_builtin(&pack_id);
+        } else if cancelled || response.should_close() {
+            self.confirm_remove_pack = None;
+        }
+    }
+
+    fn event_popup_modal(&mut self, ctx: &Context) {
+        if self.file_dialog.is_some() || self.editor.is_some() || self.event_editor.is_some() {
+            return;
+        }
+        let Some(id) = self.event_popups.front().copied() else {
+            return;
+        };
+        let Some(event) = self
+            .store
+            .calendar_events
+            .iter()
+            .find(|e| e.id == id)
+            .cloned()
+        else {
+            self.event_popups.pop_front();
+            return;
+        };
+        let tr = self.tr();
+        let today = Local::now().date_naive();
+        let date = event.date_in_year(today.year()).unwrap_or(today);
+        let texture = event
+            .image
+            .as_ref()
+            .and_then(|url| self.texture_for_image(ctx, url));
+        let mut close = false;
+        let mut open_calendar = false;
+
+        let response = egui::Modal::new(Id::unique("event-popup-modal"))
+            .frame(modal_frame())
+            .backdrop_color(theme::p().backdrop)
+            .show(ctx, |ui| {
+                ui.set_width(480.0);
+                if let Some(texture) = &texture {
+                    draw_cover_image(ui, texture, vec2(432.0, 220.0));
+                    ui.add_space(12.0);
+                }
+                widgets::chip(
+                    ui,
+                    &format!("📅  {}", tr.popup_calendar_badge),
+                    theme::p().accent_hover,
+                    theme::accent_soft(),
+                    Some(theme::alpha(theme::p().accent, 80)),
+                );
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(&event.title)
+                        .font(theme::bold(21.0))
+                        .color(theme::p().text),
+                );
+                ui.add_space(3.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{}  •  {}",
+                        tr.format_date_long(date),
+                        tr.format_time(event.hour, event.minute)
+                    ))
+                    .font(theme::regular(12.5))
+                    .color(theme::p().accent_hover),
+                );
+                if !event.description.is_empty() {
+                    ui.add_space(8.0);
+                    ui.add(
+                        Label::new(
+                            RichText::new(&event.description)
+                                .font(theme::regular(14.0))
+                                .color(theme::p().text_soft),
+                        )
+                        .wrap(),
+                    );
+                }
+                ui.add_space(18.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button_sized(ui, tr.close, ButtonKind::Primary, 40.0, 14.0)
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                        if widgets::button_sized(
+                            ui,
+                            &format!("📅  {}", tr.popup_open_calendar),
+                            ButtonKind::Secondary,
+                            40.0,
+                            13.5,
+                        )
+                        .clicked()
+                        {
+                            open_calendar = true;
+                        }
+                    });
+                });
+            });
+
+        if response.should_close() {
+            close = true;
+        }
+        if open_calendar {
+            self.event_popups.pop_front();
+            self.view = View::Calendar;
+            self.selected_date = date;
+            self.calendar_year = date.year();
+            self.calendar_month = date.month();
+            self.show_window(ctx);
+        } else if close {
+            self.event_popups.pop_front();
         }
     }
 
@@ -2084,6 +4117,10 @@ impl RemindersApp {
         let data_path = self.data_path.clone();
         let remote_testing = self.remote_testing;
         let remote_status = self.remote_status.clone();
+        let telegram_icon = self.channel_icons.telegram.clone();
+        let discord_icon = self.channel_icons.discord.clone();
+        let whatsapp_icon = self.channel_icons.whatsapp.clone();
+        let signal_icon = self.channel_icons.signal.clone();
 
         let response = egui::Modal::new(Id::unique("settings-modal"))
             .frame(modal_frame())
@@ -2220,6 +4257,7 @@ impl RemindersApp {
                         let telegram_clicked = remote_card(
                             ui,
                             tr,
+                            telegram_icon.as_ref(),
                             tr.telegram_title,
                             tr.telegram_desc,
                             &mut remote.telegram.enabled,
@@ -2253,6 +4291,7 @@ impl RemindersApp {
                         let discord_clicked = remote_card(
                             ui,
                             tr,
+                            discord_icon.as_ref(),
                             tr.discord_title,
                             tr.discord_desc,
                             &mut remote.discord.enabled,
@@ -2272,6 +4311,51 @@ impl RemindersApp {
                         if discord_clicked {
                             test_channel = Some(Channel::Discord);
                         }
+
+                        ui.add_space(14.0);
+                        egui::Frame::new()
+                            .fill(theme::p().surface_2)
+                            .corner_radius(theme::rounded(12))
+                            .inner_margin(Margin::symmetric(14, 12))
+                            .stroke(Stroke::new(1.0, theme::p().border))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(format!("ℹ  {}", tr.unsupported_title))
+                                        .font(theme::semibold(13.5))
+                                        .color(theme::p().text),
+                                );
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(tr.unsupported_intro)
+                                            .font(theme::regular(12.0))
+                                            .color(theme::p().muted),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                        ui.add_space(8.0);
+                        unsupported_card(
+                            ui,
+                            tr.whatsapp_unsupported_title,
+                            tr.whatsapp_unsupported_body,
+                            whatsapp_icon.as_ref(),
+                        );
+                        ui.add_space(8.0);
+                        unsupported_card(
+                            ui,
+                            tr.signal_unsupported_title,
+                            tr.signal_unsupported_body,
+                            signal_icon.as_ref(),
+                        );
+                        ui.add_space(8.0);
+                        ui.add(
+                            Label::new(
+                                RichText::new(format!("💡  {}", tr.unsupported_use_instead))
+                                    .font(theme::regular(12.0))
+                                    .color(theme::p().muted),
+                            )
+                            .wrap(),
+                        );
 
                         ui.add_space(8.0);
                         ui.add(
@@ -2462,21 +4546,28 @@ impl RemindersApp {
     }
 
     fn file_dialog_ui(&mut self, ctx: &Context) {
-        let picked = {
+        let (picked, closed) = {
             let Some(dialog) = self.file_dialog.as_mut() else {
                 return;
             };
             dialog.update(ctx);
-            dialog.take_picked()
+            let picked = dialog.take_picked();
+            let closed = matches!(dialog.state(), DialogState::Closed);
+            (picked, closed)
         };
 
-        if let Some(path) = picked {
+        if picked.is_some() || closed {
             let mode = self.dialog_mode.take();
             self.file_dialog = None;
-            match mode {
-                Some(DialogMode::Export) => self.finish_export(&path),
-                Some(DialogMode::Import) => self.finish_import(&path),
-                None => {}
+            if let Some(path) = picked {
+                match mode {
+                    Some(DialogMode::Export) => self.finish_export(&path),
+                    Some(DialogMode::Import) => self.finish_import(&path),
+                    Some(DialogMode::ExportCalendar) => self.finish_calendar_export(&path),
+                    Some(DialogMode::ImportCalendar) => self.finish_calendar_import_file(&path),
+                    Some(DialogMode::EventImage) => self.finish_event_image(&path),
+                    None => {}
+                }
             }
         }
     }
@@ -2713,6 +4804,7 @@ fn discord_tutorial(ui: &mut Ui, tr: &Tr) {
 fn remote_card(
     ui: &mut Ui,
     tr: &Tr,
+    icon: Option<&TextureHandle>,
     title: &str,
     description: &str,
     enabled: &mut bool,
@@ -2730,24 +4822,27 @@ fn remote_card(
         .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                if let Some(texture) = icon {
+                    draw_icon(ui, texture, 38.0);
+                    ui.add_space(2.0);
+                }
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(title)
+                            .font(theme::semibold(13.5))
+                            .color(theme::p().text),
+                    );
+                    ui.add(
+                        Label::new(
+                            RichText::new(description)
+                                .font(theme::regular(12.0))
+                                .color(theme::p().muted),
+                        )
+                        .wrap(),
+                    );
+                });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     widgets::toggle(ui, enabled, title).on_hover_text(tr.enabled_label);
-                    ui.add_space(6.0);
-                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                        ui.label(
-                            RichText::new(title)
-                                .font(theme::semibold(13.5))
-                                .color(theme::p().text),
-                        );
-                        ui.add(
-                            Label::new(
-                                RichText::new(description)
-                                    .font(theme::regular(12.0))
-                                    .color(theme::p().muted),
-                            )
-                            .wrap(),
-                        );
-                    });
                 });
             });
             ui.add_space(8.0);
@@ -2794,15 +4889,101 @@ fn remote_card(
 // Funções auxiliares
 // ---------------------------------------------------------------------------
 
-fn load_icon_texture(ctx: &Context) -> Option<TextureHandle> {
-    let decoded = image::load_from_memory(ICON_PNG).ok()?.to_rgba8();
+/// Cartão informativo de um canal sem suporte (WhatsApp, Signal).
+fn unsupported_card(ui: &mut Ui, title: &str, body: &str, icon: Option<&TextureHandle>) {
+    egui::Frame::new()
+        .fill(theme::p().surface_2)
+        .corner_radius(theme::rounded(12))
+        .inner_margin(Margin::symmetric(14, 12))
+        .stroke(Stroke::new(1.0, theme::p().border))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(texture) = icon {
+                    draw_icon(ui, texture, 34.0);
+                    ui.add_space(2.0);
+                }
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(title)
+                            .font(theme::semibold(13.0))
+                            .color(theme::p().text),
+                    );
+                    ui.add_space(2.0);
+                    ui.add(
+                        Label::new(
+                            RichText::new(body)
+                                .font(theme::regular(12.0))
+                                .color(theme::p().muted),
+                        )
+                        .wrap(),
+                    );
+                });
+            });
+        });
+}
+
+/// Desenha um ícone quadrado (com cantos arredondados) a partir de uma textura.
+fn draw_icon(ui: &mut Ui, texture: &TextureHandle, size: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    ui.painter().image(
+        texture.id(),
+        rect,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    response
+}
+
+/// Desenha uma imagem preenchendo o retângulo (corte proporcional "cover").
+fn draw_cover_image(ui: &mut Ui, texture: &TextureHandle, size: Vec2) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let tex_size = texture.resolution_vec2();
+    let uv = if tex_size.x > 0.0 && tex_size.y > 0.0 {
+        let scale = (size.x / tex_size.x).max(size.y / tex_size.y);
+        let uv_w = (size.x / (tex_size.x * scale)).min(1.0);
+        let uv_h = (size.y / (tex_size.y * scale)).min(1.0);
+        let half_w = uv_w * 0.5;
+        let half_h = uv_h * 0.5;
+        Rect::from_min_max(
+            pos2(0.5 - half_w, 0.5 - half_h),
+            pos2(0.5 + half_w, 0.5 + half_h),
+        )
+    } else {
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
+    };
+    let painter = ui.painter().clone();
+    painter.image(texture.id(), rect, uv, Color32::WHITE);
+    painter.rect_stroke(
+        rect,
+        theme::rounded(10),
+        Stroke::new(1.0, theme::p().border),
+        egui::StrokeKind::Inside,
+    );
+    response
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        text.to_string()
+    } else if max_chars <= 1 {
+        "…".to_string()
+    } else {
+        let mut out: String = text.chars().take(max_chars - 1).collect();
+        out.push('…');
+        out
+    }
+}
+
+fn load_texture_from_bytes(ctx: &Context, name: &str, bytes: &[u8]) -> Option<TextureHandle> {
+    let decoded = image::load_from_memory(bytes).ok()?.to_rgba8();
     let size = [decoded.width() as usize, decoded.height() as usize];
     let color_image = egui::ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
-    Some(ctx.load_texture(
-        "reminders-check-icon",
-        color_image,
-        egui::TextureOptions::LINEAR,
-    ))
+    Some(ctx.load_texture(name, color_image, egui::TextureOptions::LINEAR))
+}
+
+fn load_icon_texture(ctx: &Context) -> Option<TextureHandle> {
+    load_texture_from_bytes(ctx, "reminders-check-icon", ICON_PNG)
 }
 
 fn normalize_link(raw: &str, tr: &Tr) -> Result<String, String> {

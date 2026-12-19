@@ -1,8 +1,10 @@
 # Reminders Check
 
-**Recurring reminders that renew with every check-in.**
+**Recurring reminders that renew with every check-in — plus an annual calendar.**
 
 Write down tasks that need to be done from time to time — like *signing in to your email account every 6 months* or *backing up your PC every month*. When the due date arrives, Reminders Check alerts you with a system notification (and, optionally, Telegram or Discord). Once you are done, click **Done** and the count starts over from now.
+
+It also includes a separate **Calendar** screen with annual events: birthdays, holidays and special dates open a popup every year on the scheduled day and time, with an optional description and image. Activate ready-made calendars, import your own from a JSON/ICS file or URL, and manage every event in one place.
 
 A lightweight native desktop app built with Rust, with dark (Epic Games–inspired) and light themes, English by default (plus Portuguese and Spanish), and your data kept 100% local.
 
@@ -10,25 +12,33 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 
 ## Features
 
+- **Annual calendar (default screen)**: a month grid completely separate from reminders. Events repeat every year on their month and day at the scheduled time and open a popup with title, description and optional image. Easter-based events follow the movable date automatically, and February 29 falls back to February 28 in non-leap years.
+- **Ready-made calendars**: activate **Western Calendar** (New Year, Valentine's Day, Easter, Halloween and Christmas) or **Brazil Holidays** (Brazilian national holidays, including Easter and Christmas) with one click. Each comes with localized titles, descriptions and illustrations; activating a second pack skips holidays that are already in your calendar.
+- **Import and export calendars**: import events from a local **JSON** or **ICS** file or from an internet **URL**, choosing to merge new events or replace all events. Export all your events as a JSON calendar file.
+- **Channel icons and clear explanations**: Telegram and Discord cards show their icons, and Settings explains in English, Portuguese and Spanish why **WhatsApp** and **Signal** are not supported.
 - **Recurring reminders** with intervals in days, weeks, months or years.
 - **Done restarts the cycle** from the moment you click it and shows when the next alert will be.
 - **Repeated alerts until you check it**: choose how often the alert repeats and how many times (e.g. every 15 minutes, 3 more times).
 - **Native notifications**: on Windows, a toast with **Done** and **Open** buttons — you can mark the reminder as resolved right from the notification without opening the window.
 - **Remote notifications**: receive due alerts on your phone or another device through **Telegram** (Bot API) or **Discord** (webhook). Messages are sent automatically in the background, only when a reminder fires, respecting the repeat schedule. Step-by-step setup instructions are available right inside Settings.
 - **Dark and light themes**: choose **Dark** (default, inspired by the Epic Games Launcher) or **Light** in Settings. The change applies immediately and is saved with your settings.
-- **Languages**: English is the default interface language; you can switch to **Português (Brasil)** or **Español** in Settings at any time. The app, tray menu, notifications, dialogs, toasts and date formats update immediately.
-- **Background and system tray by default**: when you close the window, the app stays running in the tray to alert you about reminders. The tray menu has *Open*, *New reminder* and *Quit*, and left-clicking the icon brings the window back.
+- **Languages**: English is the default interface language; you can switch to **Português (Brasil)** or **Español** in Settings at any time. The app, tray menu, notifications, dialogs, toasts, calendar names and date formats update immediately.
+- **Background and system tray by default**: when you close the window, the app stays running in the tray to alert you about reminders and calendar events. The tray menu has *Open*, *New reminder* and *Quit*, and left-clicking the icon brings the window back.
 - **Start with the computer by default**: the app launches minimized in the tray together with the system. On every launch, the autostart entry is re-synced with the current executable path.
 - **Single instance**: opening the executable again brings the window of the instance that is already running to the front; there are never two tray icons.
-- **JSON backup**: export and import your reminders to move them to another computer or recover them after formatting. When importing, choose **merge** (adds only new ones, without duplicates) or **replace**.
-- **Organization**: search, *All / Overdue / Active / Paused* filters, pause and resume, edit, delete with confirmation, clickable link, cycle progress bar and countdown.
-- **Local data**: everything is stored on your computer. The only outbound traffic is to Telegram/Discord, and only if you enable those channels.
+- **JSON backup**: export and import your reminders **and calendar events** to move them to another computer or recover them after formatting. When importing, choose **merge** (adds only new items, without duplicates) or **replace**.
+- **Organization**: collapsible **Calendar** and **Reminders** sidebar groups; search, *All / Overdue / Active / Paused* filters, pause and resume, edit, delete with confirmation, clickable link, cycle progress bar and countdown.
+- **Local data**: everything is stored on your computer. The only outbound traffic is to Telegram/Discord (only if you enable those channels) and to calendar URLs you explicitly ask to import.
 
 ## Screenshots
 
-| Reminder list (Dark theme) | New reminder |
+| Calendar (Dark theme) | Reminders |
 | --- | --- |
-| ![Reminder list](docs/screenshot-main.png) | ![New reminder](docs/screenshot-editor.png) |
+| ![Calendar](docs/screenshot-main.png) | ![Reminders](docs/screenshot-reminders.png) |
+| **Calendars manager** | **New calendar event** |
+| ![Calendars manager](docs/screenshot-calendars.png) | ![New calendar event](docs/screenshot-event-editor.png) |
+| **Calendar event popup** | **New reminder** |
+| ![Calendar event popup](docs/screenshot-calendar-popup.png) | ![New reminder](docs/screenshot-editor.png) |
 | **Settings** | **Windows notification** |
 | ![Settings](docs/screenshot-settings.png) | ![Windows notification](docs/screenshot-notification.png) |
 | **Light theme** | **Light theme settings** |
@@ -38,9 +48,83 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 
 ![Remote notifications settings](docs/screenshot-remote.png)
 
+### Why WhatsApp and Signal are not supported
+
+![WhatsApp and Signal explanation cards](docs/screenshot-unsupported.png)
+
 ### Telegram setup tutorial
 
 ![Telegram setup tutorial](docs/screenshot-tutorial.png)
+
+## Calendar
+
+The **Calendar** screen is the first screen on startup and lives in its own sidebar group, separate from reminders:
+
+- **Calendar → Month**: month grid (Monday first) with event chips on every date. Click a day to see its events in the side panel, double-click a day (or use **New event on this day**) to create an event on that date, and use the arrows or **Today** to navigate.
+- **Calendar → Calendars**: activate or remove ready-made calendars, import calendars from a URL or file, export your events, and edit or delete any event in **My events**.
+
+### Events
+
+Each event repeats **every year** on its month and day at the scheduled hour and minute:
+
+- **Title**, optional **description** and optional **image** (PNG or JPEG; large images are resized automatically to at most 900 px and stored inside your data file).
+- **Easter-based events** (movable date) are supported, for example Easter Sunday or Easter + 60 days. When editing an event you can switch it to a fixed date at any time.
+- When the scheduled day and time arrives, the app shows an in-app popup (with the image, title, date, time and description), sends a native notification and brings the window to the front. The **Open in calendar** button jumps straight to that date. Each event fires once per year.
+- Example: an event on December 25 at 09:00 titled *Christmas* with the description *Today is Christmas. Merry Christmas!* and an illustration opens every year on December 25 at 09:00.
+
+### Ready-made calendars
+
+| Calendar | Events |
+| --- | --- |
+| **Western Calendar** | New Year (Jan 1, 00:00), Valentine's Day (Feb 14, 09:00), Easter (movable, 09:00), Halloween (Oct 31, 09:00), Christmas (Dec 25, 09:00) |
+| **Brazil Holidays** | New Year, Easter, Tiradentes (Apr 21), Independence Day (Sep 7), Our Lady of Aparecida (Oct 12), All Souls' Day (Nov 2), Republic Day (Nov 15), Christmas |
+
+On the first launch of version 1.3.0 (or when opening old data without calendar events), the Western Calendar is activated automatically. Each pack can be removed later without affecting your own events.
+
+### Importing calendars
+
+- **From the internet**: paste a `http://` or `https://` URL to a JSON or ICS calendar. The app connects with a 10-second timeout (25 seconds total), accepts up to 2 MB, and never shows the URL in error messages.
+- **From a file**: pick a local `.json` or `.ics` file.
+- Before importing, a preview shows the calendar name, how many events were found and how many are new; choose **Merge with current** (adds only events not yet in your calendar, compared by identifier) or **Replace all events**.
+
+Supported formats:
+
+- **JSON** — either an exported calendar file or a flexible object with an `events` array. Each event accepts `title` (or `name`/`summary`), `description` (or `notes`), `month` + `day`, or `date` (`"MM-DD"`, `"YYYY-MM-DD"` or `"DD/MM/YYYY"`), `hour`/`minute` (or `time: "HH:MM"`), `easter_offset`, and an optional `image` data URL.
+- **ICS** — `VEVENT` entries with `SUMMARY`, `DESCRIPTION`, `DTSTART` and `RRULE`. Yearly events (or events without `RRULE`) are imported; all-day events default to 09:00. Events with other frequencies (such as weekly) are skipped. `X-WR-CALNAME` is used as the calendar name.
+
+```json
+{
+  "name": "My calendar",
+  "events": [
+    {
+      "title": "Mom's birthday",
+      "description": "Call and say happy birthday!",
+      "date": "05-12",
+      "time": "09:00"
+    },
+    {
+      "title": "Easter",
+      "easter_offset": 0,
+      "time": "09:00"
+    }
+  ]
+}
+```
+
+### Exporting calendar events
+
+**Export my events** in the Calendars screen writes a readable JSON file that can be imported again by the app or edited by hand:
+
+```json
+{
+  "app": "Reminders Check",
+  "format": 1,
+  "kind": "calendar",
+  "exported_at": "2026-12-19T18:00:00Z",
+  "name": "Calendar",
+  "events": [ ... ]
+}
+```
 
 ## How it works
 
@@ -78,9 +162,9 @@ The change applies immediately to the whole interface, tray menu, toasts, Window
 
 Reminders Check can send an alert message whenever a reminder fires (the first alert and each repeat) to one or both channels below. Sending happens in a background thread, so the interface never blocks.
 
-> **Note:** remote notifications are alert-only (one-way). Marking a reminder as done still happens in the app or in the system notification. WhatsApp is not included in this version yet.
+> **Note:** remote notifications are alert-only (one-way). Marking a reminder as done still happens in the app or in the system notification. WhatsApp and Signal are not supported — see [WhatsApp](#whatsapp-not-supported) and [Signal](#signal-not-supported) below, and the in-app explanation cards in **Settings → Remote notifications**.
 
-Each remote notification card in **Settings → Remote notifications** has a **📖 How to set up** button that opens the same step-by-step instructions below, in English, Portuguese or Spanish.
+Each remote notification card in **Settings → Remote notifications** has its channel icon and a **How to set up** button that opens the same step-by-step instructions below, in English, Portuguese or Spanish.
 
 ### Telegram
 
@@ -116,9 +200,15 @@ Each remote notification card in **Settings → Remote notifications** has a **�
 
 Only `https://` webhook URLs hosted on Discord domains (`discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com`) are accepted. Messages are truncated to fit Discord's 2000-character limit and mentions are disabled.
 
-### Signal
+### WhatsApp (not supported)
 
-Signal has no official public bot API. Supporting it would require a self-hosted bridge such as `signal-cli` linked to a phone number, so Signal is not included in this version.
+WhatsApp does not offer a free, open API for personal accounts. Official automated messages require the **WhatsApp Business Platform (Meta)**, with a verified business account and paid message templates. Unofficial libraries that connect a personal phone number violate WhatsApp's terms and can get the number banned. For these reasons, Reminders Check does not include WhatsApp.
+
+### Signal (not supported)
+
+Signal has no official bot API for sending automated messages. The only way to automate a Signal account is to self-host a bridge such as `signal-cli`, linked to a phone number, which requires a computer or server running all the time and constant maintenance. For this reason, Reminders Check does not include Signal.
+
+Both explanations are shown right inside Settings in English, Portuguese and Spanish, next to the WhatsApp and Signal icons.
 
 ### Credentials and privacy
 
@@ -199,23 +289,24 @@ Enabled by default in **Settings → Start with the computer**:
 
 ### Backup and restore
 
-In **Export backup**, the app suggests a name such as `reminders-check-backup-2026-12-17.json` and writes all reminders as readable JSON. In **Import backup**, pick the file and choose how to apply it:
+In **Export backup**, the app suggests a name such as `reminders-check-backup-2026-12-19.json` and writes all reminders **and calendar events** as readable JSON. In **Import backup**, pick the file and choose how to apply it:
 
-- **Merge with current**: adds only reminders that are not yet in your list (compared by identifier) and reports how many are new.
-- **Replace all reminders**: deletes the current list and uses only the backup content.
+- **Merge with current**: adds only reminders and calendar events that are not yet in your list (compared by identifier) and reports how many are new.
+- **Replace all reminders and events**: deletes the current reminders and calendar events and uses only the backup content.
 
 The backup format is:
 
 ```json
 {
   "app": "Reminders Check",
-  "format": 1,
-  "exported_at": "2026-12-17T18:00:00Z",
-  "reminders": [ ... ]
+  "format": 2,
+  "exported_at": "2026-12-19T18:00:00Z",
+  "reminders": [ ... ],
+  "calendar_events": [ ... ]
 }
 ```
 
-Import also accepts an app data file or a plain list of reminders. Settings and remote notification credentials are not part of backups.
+Import also accepts older format 1 backups (reminders only), an app data file or a plain list of reminders. Settings and remote notification credentials are not part of backups.
 
 ### Where the data is stored
 
@@ -232,8 +323,9 @@ The file is written atomically. If it is corrupted, it is preserved as `reminder
 ```
 src/
   main.rs      entry point, arguments (--minimized), single instance
-  app.rs       egui interface, alert logic, modals, backups, settings UI
-  model.rs     data model (reminder, interval, cycle, notifications, settings)
+  app.rs       egui interface, calendar UI, alert logic, modals, backups, settings UI
+  model.rs     data model (reminder, interval, cycle, calendar events, settings)
+  calendar.rs  annual calendar: ready-made packs, images, JSON/ICS/URL import, export
   storage.rs   local persistence, backup export and import
   i18n.rs      translations (English, Português do Brasil, Español)
   remote.rs    Telegram and Discord notification senders
@@ -245,6 +337,8 @@ src/
   widgets.rs   custom-drawn interface components
 assets/
   icon.png, icon.ico, fonts/ (Inter, SIL OFL license in fonts/OFL.txt)
+  channels/    WhatsApp, Signal, Telegram and Discord icons
+  calendar/    illustrations for the ready-made calendars
 docs/          screenshots used in this README
 build.rs       Windows executable icon and metadata
 ```
@@ -255,7 +349,7 @@ build.rs       Windows executable icon and metadata
 cargo test
 ```
 
-The tests cover cycle and month calculations (including end of month), repeated alerts up to the limit, cycle reset on check-in, data serialization, disk save/load, corrupted file backup, backup export/import, the activation protocol, localization (dates, plurals, phrases), settings defaults and the Telegram/Discord request payloads and error handling (against a local mock HTTP server).
+The tests cover cycle and month calculations (including end of month), repeated alerts up to the limit, cycle reset on check-in, data serialization, disk save/load, corrupted file backup, backup export/import (including calendar events), the activation protocol, localization (dates, plurals, phrases), settings defaults, the Telegram/Discord request payloads and error handling (against a local mock HTTP server), and the calendar: Easter dates, leap-year clamping, yearly firing, ready-made packs and duplicate skipping, JSON/ICS parsing, calendar export/import and image data URLs.
 
 ## License
 

@@ -7,6 +7,7 @@
 
 mod app;
 mod autostart;
+mod calendar;
 mod i18n;
 mod instance;
 mod model;
@@ -22,6 +23,12 @@ use notify::NotifyAction;
 
 /// Ícone do app (também usado na janela e na bandeja do sistema).
 pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+
+/// Ícones dos canais de notificação (redimensionados para 128x128).
+pub const TELEGRAM_PNG: &[u8] = include_bytes!("../assets/channels/telegram.png");
+pub const DISCORD_PNG: &[u8] = include_bytes!("../assets/channels/discord.png");
+pub const WHATSAPP_PNG: &[u8] = include_bytes!("../assets/channels/whatsapp.png");
+pub const SIGNAL_PNG: &[u8] = include_bytes!("../assets/channels/signal.png");
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
