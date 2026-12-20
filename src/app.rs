@@ -33,7 +33,11 @@ use crate::storage;
 use crate::theme::{self, ThemeMode};
 use crate::tray::{self, TrayCommand, TrayHandle};
 use crate::widgets::{self, ButtonKind};
-use crate::{DISCORD_PNG, ICON_PNG, SIGNAL_PNG, TELEGRAM_PNG, WHATSAPP_PNG};
+use crate::{
+    DISCORD_PNG, EPIC_GAMES_DARK_PNG, EPIC_GAMES_PNG, GITHUB_DARK_PNG, GITHUB_PNG, GOG_DARK_PNG,
+    GOG_PNG, ICON_PNG, ITCH_IO_DARK_PNG, ITCH_IO_PNG, SIGNAL_PNG, STEAM_PNG, TELEGRAM_PNG,
+    WHATSAPP_PNG,
+};
 
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
 
@@ -136,6 +140,57 @@ struct ChannelIcons {
     discord: Option<TextureHandle>,
     whatsapp: Option<TextureHandle>,
     signal: Option<TextureHandle>,
+}
+
+#[derive(Default)]
+struct BrandIcons {
+    github: Option<TextureHandle>,
+    github_dark: Option<TextureHandle>,
+    epic_games: Option<TextureHandle>,
+    epic_games_dark: Option<TextureHandle>,
+    steam: Option<TextureHandle>,
+    gog: Option<TextureHandle>,
+    gog_dark: Option<TextureHandle>,
+    itch_io: Option<TextureHandle>,
+    itch_io_dark: Option<TextureHandle>,
+}
+
+impl BrandIcons {
+    fn github(&self) -> Option<&TextureHandle> {
+        if theme::p().dark {
+            self.github_dark.as_ref().or(self.github.as_ref())
+        } else {
+            self.github.as_ref()
+        }
+    }
+
+    fn store(&self, store: &str) -> Option<&TextureHandle> {
+        let lower = store.to_lowercase();
+        let dark = theme::p().dark;
+        if lower.contains("epic") {
+            if dark {
+                self.epic_games_dark.as_ref().or(self.epic_games.as_ref())
+            } else {
+                self.epic_games.as_ref()
+            }
+        } else if lower.contains("steam") {
+            self.steam.as_ref()
+        } else if lower.contains("gog") {
+            if dark {
+                self.gog_dark.as_ref().or(self.gog.as_ref())
+            } else {
+                self.gog.as_ref()
+            }
+        } else if lower.contains("itch") {
+            if dark {
+                self.itch_io_dark.as_ref().or(self.itch_io.as_ref())
+            } else {
+                self.itch_io.as_ref()
+            }
+        } else {
+            None
+        }
+    }
 }
 
 struct PendingEventImport {
@@ -328,6 +383,8 @@ pub struct RemindersApp {
     reminders_expanded: bool,
     calendar_year: i32,
     calendar_month: u32,
+    calendar_picker_open: bool,
+    calendar_picker_year: i32,
     selected_date: NaiveDate,
     event_editor: Option<EventEditorState>,
     confirm_delete_event: Option<Uuid>,
@@ -358,6 +415,7 @@ pub struct RemindersApp {
     builtin_packs: Vec<CalendarPack>,
     image_textures: HashMap<u64, TextureHandle>,
     channel_icons: ChannelIcons,
+    brand_icons: BrandIcons,
     filter: Filter,
     search: String,
     editor: Option<EditorState>,
@@ -440,6 +498,21 @@ impl RemindersApp {
             whatsapp: load_texture_from_bytes(ctx, "channel-whatsapp", WHATSAPP_PNG),
             signal: load_texture_from_bytes(ctx, "channel-signal", SIGNAL_PNG),
         };
+        let brand_icons = BrandIcons {
+            github: load_texture_from_bytes(ctx, "brand-github", GITHUB_PNG),
+            github_dark: load_texture_from_bytes(ctx, "brand-github-dark", GITHUB_DARK_PNG),
+            epic_games: load_texture_from_bytes(ctx, "brand-epic-games", EPIC_GAMES_PNG),
+            epic_games_dark: load_texture_from_bytes(
+                ctx,
+                "brand-epic-games-dark",
+                EPIC_GAMES_DARK_PNG,
+            ),
+            steam: load_texture_from_bytes(ctx, "brand-steam", STEAM_PNG),
+            gog: load_texture_from_bytes(ctx, "brand-gog", GOG_PNG),
+            gog_dark: load_texture_from_bytes(ctx, "brand-gog-dark", GOG_DARK_PNG),
+            itch_io: load_texture_from_bytes(ctx, "brand-itch-io", ITCH_IO_PNG),
+            itch_io_dark: load_texture_from_bytes(ctx, "brand-itch-io-dark", ITCH_IO_DARK_PNG),
+        };
         let today = Local::now().date_naive();
         let builtin_packs = calendar::builtin_packs(store.settings.language);
 
@@ -463,6 +536,8 @@ impl RemindersApp {
             reminders_expanded: true,
             calendar_year: today.year(),
             calendar_month: today.month(),
+            calendar_picker_open: false,
+            calendar_picker_year: today.year(),
             selected_date: today,
             event_editor: None,
             confirm_delete_event: None,
@@ -493,6 +568,7 @@ impl RemindersApp {
             builtin_packs,
             image_textures: HashMap::new(),
             channel_icons,
+            brand_icons,
             filter: Filter::All,
             search: String::new(),
             editor: None,
@@ -1925,18 +2001,26 @@ impl RemindersApp {
 
         ui.add_space(12.0);
 
-        let calendar_view = matches!(self.view, View::Calendar | View::Calendars);
-        let primary_label = if calendar_view {
-            format!("+  {}", tr.new_event)
-        } else {
-            format!("+  {}", tr.new_reminder)
-        };
-        if widgets::button_full(ui, &primary_label, ButtonKind::Primary, 44.0).clicked() {
-            if calendar_view {
-                self.open_new_event_editor(self.selected_date);
-            } else {
-                self.open_new_editor();
-            }
+        if widgets::button_full(
+            ui,
+            &format!("+  {}", tr.new_event),
+            ButtonKind::Primary,
+            42.0,
+        )
+        .clicked()
+        {
+            self.open_new_event_editor(self.selected_date);
+        }
+        ui.add_space(8.0);
+        if widgets::button_full(
+            ui,
+            &format!("+  {}", tr.new_reminder),
+            ButtonKind::Secondary,
+            42.0,
+        )
+        .clicked()
+        {
+            self.open_new_editor();
         }
 
         ui.add_space(10.0);
@@ -2114,6 +2198,9 @@ impl RemindersApp {
 impl RemindersApp {
     fn main_area(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        if !matches!(self.view, View::Calendar) {
+            self.calendar_picker_open = false;
+        }
         match self.view {
             View::Calendar => self.calendar_view(ui, &ctx),
             View::Calendars => self.calendars_view(ui, &ctx),
@@ -2185,6 +2272,7 @@ impl RemindersApp {
                 .inner_margin(Margin::symmetric(16, 12))
                 .stroke(Stroke::new(1.0, theme::alpha(theme::p().danger, 90)));
             frame.show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("⏰")
@@ -2266,6 +2354,8 @@ impl RemindersApp {
         let total_events = self.store.calendar_events.len();
 
         // Cabeçalho
+        let mut month_button_rect: Option<Rect> = None;
+        let mut suppress_calendar_click = false;
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
@@ -2290,6 +2380,7 @@ impl RemindersApp {
                 )
                 .clicked()
                 {
+                    self.calendar_picker_open = false;
                     self.open_new_event_editor(self.selected_date);
                 }
                 ui.add_space(6.0);
@@ -2300,6 +2391,7 @@ impl RemindersApp {
                     self.selected_date = now;
                     self.calendar_year = now.year();
                     self.calendar_month = now.month();
+                    self.calendar_picker_open = false;
                 }
                 ui.add_space(8.0);
                 if widgets::icon_button(ui, "›", ButtonKind::Ghost, 34.0)
@@ -2312,16 +2404,25 @@ impl RemindersApp {
                     } else {
                         self.calendar_month += 1;
                     }
+                    self.calendar_picker_open = false;
                 }
-                ui.label(
-                    RichText::new(format!(
+                let month_response = widgets::button_sized(
+                    ui,
+                    &format!(
                         "{} {}",
                         tr.month_name_cap(self.calendar_month),
                         self.calendar_year
-                    ))
-                    .font(theme::semibold(15.0))
-                    .color(theme::p().text),
-                );
+                    ),
+                    ButtonKind::Secondary,
+                    34.0,
+                    14.0,
+                )
+                .on_hover_text(tr.month_picker_hint);
+                if month_response.clicked() {
+                    self.calendar_picker_open = !self.calendar_picker_open;
+                    self.calendar_picker_year = self.calendar_year;
+                }
+                month_button_rect = Some(month_response.rect);
                 if widgets::icon_button(ui, "‹", ButtonKind::Ghost, 34.0)
                     .on_hover_text(tr.prev_month_hint)
                     .clicked()
@@ -2332,9 +2433,137 @@ impl RemindersApp {
                     } else {
                         self.calendar_month -= 1;
                     }
+                    self.calendar_picker_open = false;
                 }
             });
         });
+
+        if self.calendar_picker_open {
+            if self.settings_open
+                || self.editor.is_some()
+                || self.event_editor.is_some()
+                || self.file_dialog.is_some()
+            {
+                self.calendar_picker_open = false;
+            } else if let Some(anchor) = month_button_rect {
+                let picker_width = 292.0;
+                let inner_width = picker_width - 24.0;
+                let screen = ctx.content_rect();
+                let x = (anchor.center().x - picker_width / 2.0).clamp(
+                    screen.left() + 8.0,
+                    (screen.right() - picker_width - 8.0).max(screen.left() + 8.0),
+                );
+                let y =
+                    (anchor.bottom() + 6.0).min((screen.bottom() - 230.0).max(screen.top() + 8.0));
+                let mut picker_year = self.calendar_picker_year;
+                let mut chosen_month: Option<u32> = None;
+                let area_response = egui::Area::new(Id::unique("calendar-month-picker"))
+                    .order(Order::Foreground)
+                    .fixed_pos(pos2(x, y))
+                    .show(ctx, |ui| {
+                        egui::Frame::new()
+                            .fill(theme::p().surface)
+                            .corner_radius(theme::rounded(14))
+                            .inner_margin(Margin::same(12))
+                            .stroke(Stroke::new(1.0, theme::p().border_strong))
+                            .shadow(Shadow {
+                                offset: [0, 10],
+                                blur: 30,
+                                spread: 0,
+                                color: theme::p().shadow,
+                            })
+                            .show(ui, |ui| {
+                                ui.set_width(inner_width);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    if widgets::icon_button(ui, "‹", ButtonKind::Ghost, 30.0)
+                                        .on_hover_text(tr.prev_year_hint)
+                                        .clicked()
+                                    {
+                                        picker_year -= 1;
+                                    }
+                                    let center_width = (ui.available_width() - 34.0).max(60.0);
+                                    ui.allocate_ui_with_layout(
+                                        vec2(center_width, 30.0),
+                                        Layout::top_down(Align::Center),
+                                        |ui| {
+                                            ui.add_space(4.0);
+                                            ui.label(
+                                                RichText::new(picker_year.to_string())
+                                                    .font(theme::semibold(15.0))
+                                                    .color(theme::p().text),
+                                            );
+                                        },
+                                    );
+                                    if widgets::icon_button(ui, "›", ButtonKind::Ghost, 30.0)
+                                        .on_hover_text(tr.next_year_hint)
+                                        .clicked()
+                                    {
+                                        picker_year += 1;
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                let cell_width = ((inner_width - 12.0) / 3.0).floor();
+                                for row in 0..4u32 {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        for col in 0..3u32 {
+                                            let month = row * 3 + col + 1;
+                                            let selected = month == self.calendar_month
+                                                && picker_year == self.calendar_year;
+                                            let kind = if selected {
+                                                ButtonKind::Primary
+                                            } else {
+                                                ButtonKind::Secondary
+                                            };
+                                            ui.allocate_ui_with_layout(
+                                                vec2(cell_width, 32.0),
+                                                Layout::left_to_right(Align::Center),
+                                                |ui| {
+                                                    if widgets::button_full(
+                                                        ui,
+                                                        &tr.month_name_cap(month),
+                                                        kind,
+                                                        32.0,
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        chosen_month = Some(month);
+                                                    }
+                                                },
+                                            );
+                                        }
+                                    });
+                                    if row < 3 {
+                                        ui.add_space(6.0);
+                                    }
+                                }
+                            });
+                    });
+                let popup_rect = area_response.response.rect;
+                if let Some(month) = chosen_month {
+                    self.calendar_year = picker_year;
+                    self.calendar_month = month;
+                    self.calendar_picker_year = picker_year;
+                    self.calendar_picker_open = false;
+                } else {
+                    self.calendar_picker_year = picker_year;
+                    let escape = ctx.input(|i| i.key_pressed(Key::Escape));
+                    let clicked_outside = ctx.input(|i| {
+                        i.pointer.any_click()
+                            && i.pointer.interact_pos().is_some_and(|pos| {
+                                !popup_rect.contains(pos) && !anchor.contains(pos)
+                            })
+                    });
+                    if escape || clicked_outside {
+                        self.calendar_picker_open = false;
+                        suppress_calendar_click = clicked_outside;
+                    }
+                }
+            }
+        } else {
+            self.calendar_picker_year = self.calendar_year;
+        }
 
         ui.add_space(14.0);
 
@@ -2522,10 +2751,10 @@ impl RemindersApp {
 
                                 let response =
                                     response.on_hover_cursor(egui::CursorIcon::PointingHand);
-                                if response.clicked() {
+                                if response.clicked() && !suppress_calendar_click {
                                     clicked_date = Some(date);
                                 }
-                                if response.double_clicked() {
+                                if response.double_clicked() && !suppress_calendar_click {
                                     new_event_date = Some(date);
                                 }
                             }
@@ -2577,6 +2806,7 @@ impl RemindersApp {
                             .inner_margin(Margin::same(16))
                             .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
                                 ui.label(
                                     RichText::new("📅")
                                         .font(theme::semibold(22.0))
@@ -2595,7 +2825,7 @@ impl RemindersApp {
                             .auto_shrink([false, false])
                             .max_height((ui.available_height() - 52.0).max(120.0))
                             .show(ui, |ui| {
-                                ui.set_max_width(panel_width - 10.0);
+                                ui.set_width(ui.available_width());
                                 for event in &day_events {
                                     egui::Frame::new()
                                         .fill(theme::p().surface)
@@ -2603,11 +2833,12 @@ impl RemindersApp {
                                         .inner_margin(Margin::same(12))
                                         .stroke(Stroke::new(1.0, theme::p().border))
                                         .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
                                             if let Some(url) = &event.image {
                                                 if let Some(texture) =
                                                     self.texture_for_image(ctx, url)
                                                 {
-                                                    let width = (panel_width - 40.0).max(120.0);
+                                                    let width = ui.available_width();
                                                     draw_cover_image(
                                                         ui,
                                                         &texture,
@@ -2780,6 +3011,7 @@ impl RemindersApp {
                         .inner_margin(Margin::symmetric(16, 14))
                         .stroke(Stroke::new(1.0, theme::p().border))
                         .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     ui.label(
@@ -2848,6 +3080,7 @@ impl RemindersApp {
                     .inner_margin(Margin::symmetric(16, 14))
                     .stroke(Stroke::new(1.0, theme::p().border))
                     .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
                         modal_label(ui, tr.import_url_label);
                         widgets::text_input(ui, &mut self.calendar_url, tr.import_url_hint);
                         ui.add_space(8.0);
@@ -2914,6 +3147,7 @@ impl RemindersApp {
                         .inner_margin(Margin::same(18))
                         .stroke(Stroke::new(1.0, theme::p().border))
                         .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
                             ui.label(
                                 RichText::new(tr.no_events_yet)
                                     .font(theme::regular(13.0))
@@ -2934,6 +3168,7 @@ impl RemindersApp {
                             .inner_margin(Margin::symmetric(14, 12))
                             .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
                                     if let Some(url) = &event.image {
                                         if let Some(texture) = self.texture_for_image(ctx, url) {
@@ -3257,7 +3492,15 @@ impl RemindersApp {
                         });
                         ui.add_space(4.0);
                         for game in &active {
-                            if free_game_card_ui(ui, game, tr, false, textures.get(&game.id)) {
+                            let store_icon = self.brand_icons.store(&game.store);
+                            if free_game_card_ui(
+                                ui,
+                                game,
+                                tr,
+                                false,
+                                textures.get(&game.id),
+                                store_icon,
+                            ) {
                                 open_url = Some(game.url.clone());
                             }
                             ui.add_space(10.0);
@@ -3270,7 +3513,15 @@ impl RemindersApp {
                         widgets::section_label(ui, tr.free_games_upcoming_section);
                         ui.add_space(4.0);
                         for game in &upcoming {
-                            if free_game_card_ui(ui, game, tr, true, textures.get(&game.id)) {
+                            let store_icon = self.brand_icons.store(&game.store);
+                            if free_game_card_ui(
+                                ui,
+                                game,
+                                tr,
+                                true,
+                                textures.get(&game.id),
+                                store_icon,
+                            ) {
                                 open_url = Some(game.url.clone());
                             }
                             ui.add_space(10.0);
@@ -3421,6 +3672,7 @@ fn reminder_card_ui(
         .inner_margin(Margin::same(18))
         .stroke(stroke)
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 // Selo com ícone do estado
                 let (badge_glyph, badge_fg, badge_bg) = if due {
@@ -4805,6 +5057,7 @@ impl RemindersApp {
             .game_images
             .get(&game.id)
             .map(|(_, texture)| texture.clone());
+        let store_icon = self.brand_icons.store(&game.store).cloned();
         let tr = self.tr();
         let ends = game.end_at.map(|end| tr.format_local_full(end));
         let more = self.free_games_popups.len().saturating_sub(1);
@@ -4840,9 +5093,11 @@ impl RemindersApp {
                 );
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    widgets::chip(
+                    widgets::chip_icon(
                         ui,
-                        &format!("🎮  {}", game.store),
+                        store_icon.as_ref(),
+                        "🎮",
+                        &game.store,
                         theme::p().muted,
                         theme::p().surface_2,
                         Some(theme::p().border),
@@ -4974,6 +5229,7 @@ impl RemindersApp {
         let discord_icon = self.channel_icons.discord.clone();
         let whatsapp_icon = self.channel_icons.whatsapp.clone();
         let signal_icon = self.channel_icons.signal.clone();
+        let github_icon = self.brand_icons.github().cloned();
 
         let response = egui::Modal::new(Id::unique("settings-modal"))
             .frame(modal_frame())
@@ -4982,7 +5238,7 @@ impl RemindersApp {
                 ui.set_width(560.0);
                 modal_title(ui, tr.settings_title, tr.settings_subtitle);
 
-                let body_max_height = (ctx.content_rect().height() - 190.0).max(220.0);
+                let body_max_height = (ctx.content_rect().height() - 230.0).clamp(240.0, 430.0);
                 ScrollArea::vertical()
                     .id_salt("settings-scroll")
                     .max_height(body_max_height)
@@ -5025,6 +5281,7 @@ impl RemindersApp {
                             .inner_margin(Margin::symmetric(14, 12))
                             .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
                                 ui.label(
                                     RichText::new(tr.theme_title)
                                         .font(theme::semibold(13.5))
@@ -5063,6 +5320,7 @@ impl RemindersApp {
                             .inner_margin(Margin::symmetric(14, 12))
                             .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
                                 ui.label(
                                     RichText::new(tr.language_title)
                                         .font(theme::semibold(13.5))
@@ -5198,6 +5456,7 @@ impl RemindersApp {
                             .inner_margin(Margin::symmetric(14, 12))
                             .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
                                 ui.label(
                                     RichText::new(format!("ℹ  {}", tr.unsupported_title))
                                         .font(theme::semibold(13.5))
@@ -5255,6 +5514,7 @@ impl RemindersApp {
                             .inner_margin(Margin::symmetric(14, 12))
                             .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
                                 ui.label(
                                     RichText::new(tr.data_location)
                                         .font(theme::regular(12.5))
@@ -5327,9 +5587,10 @@ impl RemindersApp {
                                         .color(theme::p().text_soft),
                                 );
                                 ui.add_space(8.0);
-                                if widgets::button_sized(
+                                if widgets::button_icon_sized(
                                     ui,
-                                    "🌐  github.com/Kapie77/Reminders-Check",
+                                    github_icon.as_ref(),
+                                    tr.github_button,
                                     ButtonKind::Secondary,
                                     34.0,
                                     12.5,
@@ -5540,6 +5801,7 @@ fn free_game_card_ui(
     tr: &Tr,
     upcoming: bool,
     cover: Option<&TextureHandle>,
+    store_icon: Option<&TextureHandle>,
 ) -> bool {
     let mut open_clicked = false;
     egui::Frame::new()
@@ -5560,9 +5822,11 @@ fn free_game_card_ui(
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        widgets::chip(
+                        widgets::chip_icon(
                             ui,
-                            &format!("🎮  {}", game.store),
+                            store_icon,
+                            "🎮",
+                            &game.store,
                             theme::p().muted,
                             theme::p().surface_2,
                             Some(theme::p().border),
@@ -5685,6 +5949,7 @@ fn setting_row(ui: &mut Ui, title: &str, description: &str, toggle: impl FnOnce(
         .inner_margin(Margin::symmetric(14, 12))
         .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     toggle(ui);
@@ -5716,7 +5981,10 @@ fn tutorial_box(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
         .corner_radius(theme::rounded(10))
         .inner_margin(Margin::symmetric(12, 10))
         .stroke(Stroke::new(1.0, theme::p().border))
-        .show(ui, add_contents);
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add_contents(ui);
+        });
 }
 
 fn tutorial_heading(ui: &mut Ui, text: &str) {
@@ -5745,6 +6013,7 @@ fn tutorial_code(ui: &mut Ui, code: &str) {
         .inner_margin(Margin::symmetric(8, 6))
         .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.add(
                 Label::new(
                     RichText::new(code)
@@ -5858,6 +6127,7 @@ fn remote_card(
         .inner_margin(Margin::symmetric(14, 12))
         .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 if let Some(texture) = icon {
                     draw_icon(ui, texture, 38.0);
@@ -5934,6 +6204,7 @@ fn unsupported_card(ui: &mut Ui, title: &str, body: &str, icon: Option<&TextureH
         .inner_margin(Margin::symmetric(14, 12))
         .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 if let Some(texture) = icon {
                     draw_icon(ui, texture, 34.0);

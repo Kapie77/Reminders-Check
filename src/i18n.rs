@@ -1566,6 +1566,7 @@ define_tr! {
     section_about: "ABOUT", "SOBRE", "ACERCA DE";
     about_tagline: "Recurring reminders that renew with every check-in. Open source and free.", "Lembretes recorrentes que se renovam a cada conferência. Código aberto e gratuito.", "Recordatorios recurrentes que se renuevan con cada revisión. Código abierto y gratuito.";
     open_repo_hint: "Open the project page in the browser", "Abrir a página do projeto no navegador", "Abrir la página del proyecto en el navegador";
+    github_button: "GitHub", "GitHub", "GitHub";
     close: "Close", "Fechar", "Cerrar";
     autosave_note: "Changes are saved automatically.", "As alterações são salvas automaticamente.", "Los cambios se guardan automáticamente.";
 
@@ -1612,6 +1613,9 @@ define_tr! {
     calendar_today: "Today", "Hoje", "Hoy";
     prev_month_hint: "Previous month", "Mês anterior", "Mes anterior";
     next_month_hint: "Next month", "Próximo mês", "Mes siguiente";
+    month_picker_hint: "Choose month and year", "Escolher mês e ano", "Elegir mes y año";
+    prev_year_hint: "Previous year", "Ano anterior", "Año anterior";
+    next_year_hint: "Next year", "Próximo ano", "Año siguiente";
     calendar_empty_title: "No events this month", "Nenhum evento neste mês", "Ningún evento este mes";
     calendar_empty_body: "Create an event or activate a ready-made calendar in Calendars to see dates with events here.", "Crie um evento ou ative um calendário pronto em Calendários para ver as datas com eventos aqui.", "Crea un evento o activa un calendario listo en Calendarios para ver aquí las fechas con eventos.";
     selected_day_empty: "No events on this day.", "Nenhum evento neste dia.", "Ningún evento este día.";

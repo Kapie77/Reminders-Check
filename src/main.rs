@@ -31,6 +31,18 @@ pub const DISCORD_PNG: &[u8] = include_bytes!("../assets/channels/discord.png");
 pub const WHATSAPP_PNG: &[u8] = include_bytes!("../assets/channels/whatsapp.png");
 pub const SIGNAL_PNG: &[u8] = include_bytes!("../assets/channels/signal.png");
 
+/// Ícones de marcas (redimensionados para 128x128). As variantes `-dark` são
+/// usadas no tema escuro para manter o contraste dos logotipos monocromáticos.
+pub const GITHUB_PNG: &[u8] = include_bytes!("../assets/icons/github.png");
+pub const GITHUB_DARK_PNG: &[u8] = include_bytes!("../assets/icons/github-dark.png");
+pub const EPIC_GAMES_PNG: &[u8] = include_bytes!("../assets/icons/epic-games.png");
+pub const EPIC_GAMES_DARK_PNG: &[u8] = include_bytes!("../assets/icons/epic-games-dark.png");
+pub const STEAM_PNG: &[u8] = include_bytes!("../assets/icons/steam.png");
+pub const GOG_PNG: &[u8] = include_bytes!("../assets/icons/gog.png");
+pub const GOG_DARK_PNG: &[u8] = include_bytes!("../assets/icons/gog-dark.png");
+pub const ITCH_IO_PNG: &[u8] = include_bytes!("../assets/icons/itch-io.png");
+pub const ITCH_IO_DARK_PNG: &[u8] = include_bytes!("../assets/icons/itch-io-dark.png");
+
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let start_minimized = args.iter().any(|arg| arg == "--minimized");

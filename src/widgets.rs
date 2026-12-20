@@ -82,6 +82,7 @@ fn button_palette(kind: ButtonKind) -> ButtonPalette {
 fn button_core(
     ui: &mut Ui,
     label: &str,
+    icon: Option<&TextureHandle>,
     kind: ButtonKind,
     height: f32,
     font_size: f32,
@@ -104,12 +105,20 @@ fn button_core(
         .painter()
         .layout_no_wrap(label.to_string(), font.clone(), palette.fg);
     let text_w = measured.size().x;
+    let icon_size = (font_size * 1.15).clamp(14.0, 18.0);
+    let icon_gap = if icon.is_some() { 7.0 } else { 0.0 };
+    let content_w = text_w
+        + if icon.is_some() {
+            icon_size + icon_gap
+        } else {
+            0.0
+        };
 
     let pad_x = (height * 0.44).max(12.0);
     let width = if full_width {
         ui.available_width().max(min_width)
     } else {
-        (text_w + pad_x * 2.0).max(min_width)
+        (content_w + pad_x * 2.0).max(min_width)
     };
 
     let sense = if enabled {
@@ -160,7 +169,28 @@ fn button_core(
     }
 
     let galley = painter.layout_no_wrap(label.to_string(), font, fg);
-    let text_pos = rect.center() - galley.size() / 2.0;
+    let start_x = rect.center().x - content_w / 2.0;
+    if let Some(texture) = icon {
+        let icon_rect = Rect::from_min_size(
+            pos2(start_x, rect.center().y - icon_size / 2.0),
+            Vec2::splat(icon_size),
+        );
+        painter.image(
+            texture.id(),
+            icon_rect,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+    let text_pos = pos2(
+        start_x
+            + if icon.is_some() {
+                icon_size + icon_gap
+            } else {
+                0.0
+            },
+        rect.center().y - galley.size().y / 2.0,
+    );
     painter.galley(text_pos, galley, fg);
 
     let mut response = response;
@@ -179,15 +209,26 @@ pub fn button_sized(
     height: f32,
     font_size: f32,
 ) -> Response {
-    button_core(ui, label, kind, height, font_size, false, 0.0, true)
+    button_core(ui, label, None, kind, height, font_size, false, 0.0, true)
+}
+
+pub fn button_icon_sized(
+    ui: &mut Ui,
+    icon: Option<&TextureHandle>,
+    label: &str,
+    kind: ButtonKind,
+    height: f32,
+    font_size: f32,
+) -> Response {
+    button_core(ui, label, icon, kind, height, font_size, false, 0.0, true)
 }
 
 pub fn button_full(ui: &mut Ui, label: &str, kind: ButtonKind, height: f32) -> Response {
-    button_core(ui, label, kind, height, 14.0, true, 0.0, true)
+    button_core(ui, label, None, kind, height, 14.0, true, 0.0, true)
 }
 
 pub fn icon_button(ui: &mut Ui, glyph: &str, kind: ButtonKind, size: f32) -> Response {
-    button_core(ui, glyph, kind, size, size * 0.46, false, size, true)
+    button_core(ui, glyph, None, kind, size, size * 0.46, false, size, true)
 }
 
 // ---------------------------------------------------------------------------
@@ -454,6 +495,60 @@ pub fn chip(
     stroke: Option<Color32>,
 ) -> Response {
     chip_core(ui, text, fg, bg, stroke, false, theme::p().surface_3)
+}
+
+/// Chip com um ícone opcional à esquerda. Sem ícone, usa o glifo de reserva
+/// (por exemplo, um emoji) antes do texto.
+pub fn chip_icon(
+    ui: &mut Ui,
+    icon: Option<&TextureHandle>,
+    fallback_glyph: &str,
+    text: &str,
+    fg: Color32,
+    bg: Color32,
+    stroke: Option<Color32>,
+) -> Response {
+    let Some(texture) = icon else {
+        return chip(ui, &format!("{fallback_glyph}  {text}"), fg, bg, stroke);
+    };
+    let font = theme::medium(12.0);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
+    let icon_size = 15.0;
+    let gap = 6.0;
+    let pad_left = 8.0;
+    let pad_right = 10.0;
+    let size = vec2(
+        pad_left + icon_size + gap + galley.size().x + pad_right,
+        galley.size().y.max(icon_size) + 12.0,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter().clone();
+    let radius = CornerRadius::same(((size.y * 0.32) as u8).min(10));
+    painter.rect_filled(rect, radius, bg);
+    if let Some(stroke_color) = stroke {
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0, stroke_color),
+            StrokeKind::Inside,
+        );
+    }
+    let icon_rect = Rect::from_min_size(
+        pos2(rect.left() + pad_left, rect.center().y - icon_size / 2.0),
+        Vec2::splat(icon_size),
+    );
+    painter.image(
+        texture.id(),
+        icon_rect,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    let text_pos = pos2(
+        icon_rect.right() + gap,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    painter.galley(text_pos, galley, fg);
+    response
 }
 
 pub fn chip_link(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, hover_bg: Color32) -> Response {

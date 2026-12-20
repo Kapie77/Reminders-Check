@@ -19,6 +19,7 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 - **Importar e exportar calendários**: importe eventos de um arquivo local **JSON** ou **ICS** ou de uma **URL** da internet, escolhendo mesclar apenas os novos ou substituir todos os eventos. Exporte todos os seus eventos em um arquivo JSON de calendário.
 - **Alertas de jogos grátis (opcional)**: ative **Alertas de jogos grátis** para saber de jogos grátis, acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas. As ofertas são verificadas a cada 15 minutos em segundo plano (e podem ser atualizadas manualmente), aparecem na tela de **Jogos Grátis** com imagens de capa e seções de ofertas ativas e futuras, e cada nova oferta ativa alerta uma vez pelo popup do app, notificação nativa e pelos canais remotos ativados (Telegram/Discord). A primeira verificação após ativar registra as ofertas atuais em silêncio, para você não ser inundado com ofertas antigas.
 - **Ícones dos canais e explicações claras**: os cartões do Telegram e do Discord mostram seus ícones, e as Configurações explicam em inglês, português e espanhol por que o **WhatsApp** e o **Signal** não têm suporte.
+- **Ícones de lojas e do projeto**: os chips das lojas em Jogos Grátis usam os logotipos da Epic Games, Steam, GOG e itch.io (com alternativa para outras lojas), e o botão **GitHub** em Configurações → Sobre abre a página do projeto.
 - **Lembretes recorrentes** com intervalo em dias, semanas, meses ou anos.
 - **Conferido reinicia o ciclo** a partir do momento do clique e mostra quando será o próximo aviso.
 - **Avisos repetidos até você conferir**: defina de quanto em quanto tempo o aviso se repete e quantas vezes (ex.: a cada 15 minutos, mais 3 vezes).
@@ -67,7 +68,7 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 
 A tela de **Calendário** é a primeira ao abrir o app e fica no seu próprio grupo da barra lateral, separada dos lembretes:
 
-- **Calendário → Mês**: grade mensal (começando na segunda-feira) com etiquetas de eventos em cada data. Clique em um dia para ver os eventos no painel lateral, dê um clique duplo no dia (ou use **Novo evento neste dia**) para criar um evento naquela data, e use as setas ou **Hoje** para navegar.
+- **Calendário → Mês**: grade mensal (começando na segunda-feira) com etiquetas de eventos em cada data. Clique em um dia para ver os eventos no painel lateral, dê um clique duplo no dia (ou use **Novo evento neste dia**) para criar um evento naquela data, clique no botão de mês/ano para abrir uma tabela seletora e ir direto a qualquer mês e ano, e use as setas ou **Hoje** para navegar.
 - **Calendário → Calendários**: ative ou remova calendários prontos, importe calendários de uma URL ou arquivo, exporte seus eventos e edite ou exclua qualquer evento em **Meus eventos**.
 
 ### Eventos
@@ -357,6 +358,7 @@ src/
 assets/
   icon.png, icon.ico, fonts/ (Inter, licença SIL OFL em fonts/OFL.txt)
   channels/    ícones do WhatsApp, Signal, Telegram e Discord
+  icons/       ícones das marcas GitHub, Epic Games, Steam, GOG e itch.io
   calendar/    ilustrações dos calendários prontos
 docs/          capturas de tela usadas neste README
 build.rs       ícone e metadados do executável no Windows

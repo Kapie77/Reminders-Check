@@ -19,6 +19,7 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 - **Import and export calendars**: import events from a local **JSON** or **ICS** file or from an internet **URL**, choosing to merge new events or replace all events. Export all your events as a JSON calendar file.
 - **Free Games alerts (optional)**: turn on **Free game alerts** to hear about free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores. Offers are checked every 15 minutes in the background (and can be refreshed manually), listed in the **Free Games** screen with cover images and active and upcoming sections, and each new active offer alerts once through the in-app popup, native notification and any enabled remote channels (Telegram/Discord). The first check after enabling records current offers silently, so you are not flooded with old offers.
 - **Channel icons and clear explanations**: Telegram and Discord cards show their icons, and Settings explains in English, Portuguese and Spanish why **WhatsApp** and **Signal** are not supported.
+- **Store and project icons**: Free Games store chips use the Epic Games, Steam, GOG and itch.io logos (with a fallback for other stores), and the **GitHub** button in Settings → About opens the project page.
 - **Recurring reminders** with intervals in days, weeks, months or years.
 - **Done restarts the cycle** from the moment you click it and shows when the next alert will be.
 - **Repeated alerts until you check it**: choose how often the alert repeats and how many times (e.g. every 15 minutes, 3 more times).
@@ -67,7 +68,7 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 
 The **Calendar** screen is the first screen on startup and lives in its own sidebar group, separate from reminders:
 
-- **Calendar → Month**: month grid (Monday first) with event chips on every date. Click a day to see its events in the side panel, double-click a day (or use **New event on this day**) to create an event on that date, and use the arrows or **Today** to navigate.
+- **Calendar → Month**: month grid (Monday first) with event chips on every date. Click a day to see its events in the side panel, double-click a day (or use **New event on this day**) to create an event on that date, click the month/year button to open a picker table and jump directly to any month and year, and use the arrows or **Today** to navigate.
 - **Calendar → Calendars**: activate or remove ready-made calendars, import calendars from a URL or file, export your events, and edit or delete any event in **My events**.
 
 ### Events
@@ -357,6 +358,7 @@ src/
 assets/
   icon.png, icon.ico, fonts/ (Inter, SIL OFL license in fonts/OFL.txt)
   channels/    WhatsApp, Signal, Telegram and Discord icons
+  icons/       GitHub, Epic Games, Steam, GOG and itch.io brand icons
   calendar/    illustrations for the ready-made calendars
 docs/          screenshots used in this README
 build.rs       Windows executable icon and metadata
