@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - paletas de cores (escuro inspirado na Epic Games e claro),
+// Memori - paletas de cores (escuro inspirado na Epic Games e claro),
 // tipografia e estilo visual.
 
 use std::sync::{Arc, LazyLock, RwLock};

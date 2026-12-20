@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - jogos grátis: fontes (GamerPower e Epic Games Store),
+// Memori - jogos grátis: fontes (GamerPower e Epic Games Store),
 // filtragem, remoção de duplicados e geração de alertas.
 
 use std::collections::{HashMap, HashSet};
@@ -109,7 +109,7 @@ fn fetch_url(url: &str) -> Result<String, FetchError> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(25))
-        .user_agent(concat!("RemindersCheck/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Memori/", env!("CARGO_PKG_VERSION")))
         .build();
     let response = agent.get(url).call().map_err(|_| FetchError::Network)?;
     let status = response.status();
@@ -145,7 +145,7 @@ pub fn fetch_image(url: &str) -> Result<Vec<u8>, FetchError> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
-        .user_agent(concat!("RemindersCheck/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Memori/", env!("CARGO_PKG_VERSION")))
         .build();
     let response = agent.get(url).call().map_err(|_| FetchError::Network)?;
     let status = response.status();

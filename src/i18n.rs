@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - internacionalização (English, Português do Brasil, Español).
+// Memori - internacionalização (English, Português do Brasil, Español).
 
 use chrono::{DateTime, Datelike, Local, Months, NaiveDate, NaiveDateTime, Timelike, Utc};
 use serde::{Deserialize, Serialize};
@@ -965,15 +965,15 @@ impl Tr {
     pub fn calendar_sub(&self, n: usize) -> String {
         let events = self.events_count(n);
         match self.lang {
-            Language::En => format!(
-                "{events}  •  annual dates that open a popup every year at the scheduled time"
-            ),
-            Language::PtBr => format!(
-                "{events}  •  datas anuais que abrem um popup todo ano no horário programado"
-            ),
-            Language::Es => format!(
-                "{events}  •  fechas anuales que abren un popup cada año a la hora programada"
-            ),
+            Language::En => {
+                format!("{events}  •  annual dates that open a popup at the scheduled time")
+            }
+            Language::PtBr => {
+                format!("{events}  •  datas anuais que abrem um popup no horário programado")
+            }
+            Language::Es => {
+                format!("{events}  •  fechas anuales que abren un popup a la hora programada")
+            }
         }
     }
 
@@ -1399,7 +1399,7 @@ impl Tr {
 
 define_tr! {
     // ----- Barra lateral / navegação -----
-    app_tagline: "Reminders, calendar & free games", "Lembretes, calendário e jogos grátis", "Recordatorios, calendario y juegos gratis";
+    app_tagline: "Never miss what matters.", "Nunca perca o que importa.", "Nunca dejes pasar lo que importa.";
     new_reminder: "New reminder", "Novo lembrete", "Nuevo recordatorio";
     new_event: "New event", "Novo evento", "Nuevo evento";
     section_calendar: "CALENDAR", "CALENDÁRIO", "CALENDARIO";
@@ -1407,6 +1407,7 @@ define_tr! {
     section_free_games: "FREE GAMES", "JOGOS GRÁTIS", "JUEGOS GRATIS";
     nav_free_games: "Offers", "Ofertas", "Ofertas";
     nav_month: "Month", "Mês", "Mes";
+    nav_events: "Events", "Eventos", "Eventos";
     nav_calendars: "Calendars", "Calendários", "Calendarios";
     every_year: "Every year", "Todo ano", "Cada año";
     search_hint: "Search reminders...", "Buscar lembretes...", "Buscar recordatorios...";
@@ -1428,7 +1429,7 @@ define_tr! {
     none_due: "No overdue reminders. All caught up!", "Nenhum lembrete vencido. Tudo em dia!", "No hay recordatorios vencidos. ¡Todo al día!";
     view_due: "View overdue", "Ver vencidos", "Ver vencidos";
     hero_title: "Take care of what matters, without having to remember", "Cuide do que importa, sem precisar lembrar", "Cuida lo que importa, sin tener que recordarlo";
-    hero_body: "Create recurring reminders for tasks that need to be done from time to time — like signing in to your email account every 6 months. When the time comes, Reminders Check lets you know. Once you are done, click Done and the count starts over.", "Crie lembretes recorrentes para tarefas que precisam ser feitas de tempos em tempos — como entrar na sua conta de e-mail a cada 6 meses. Quando o prazo chegar, o Reminders Check avisa. Depois de fazer, clique em Conferido e a contagem recomeça.", "Crea recordatorios recurrentes para tareas que hay que hacer cada cierto tiempo, como iniciar sesión en tu correo cada 6 meses. Cuando llegue el momento, Reminders Check te avisa. Cuando lo hagas, haz clic en Hecho y la cuenta vuelve a empezar.";
+    hero_body: "Create recurring reminders for tasks that need to be done from time to time — like signing in to your email account every 6 months. When the time comes, Memori lets you know. Once you are done, click Done and the count starts over.", "Crie lembretes recorrentes para tarefas que precisam ser feitas de tempos em tempos — como entrar na sua conta de e-mail a cada 6 meses. Quando o prazo chegar, o Memori avisa. Depois de fazer, clique em Conferido e a contagem recomeça.", "Crea recordatorios recurrentes para tareas que hay que hacer cada cierto tiempo, como iniciar sesión en tu correo cada 6 meses. Cuando llegue el momento, Memori te avisa. Cuando lo hagas, haz clic en Hecho y la cuenta vuelve a empezar.";
     hero_cta: "Create my first reminder", "Criar meu primeiro lembrete", "Crear mi primer recordatorio";
     search_empty_title: "Nothing found", "Nada encontrado", "Nada encontrado";
     clear_search: "Clear search", "Limpar busca", "Limpiar búsqueda";
@@ -1492,7 +1493,7 @@ define_tr! {
     settings_subtitle: "Adjust appearance, language, startup, free game alerts, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, inicialização, alertas de jogos grátis, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, inicio, alertas de juegos gratis, notificaciones remotas y dónde se guardan tus datos.";
     section_startup: "STARTUP & BACKGROUND", "INICIALIZAÇÃO E SEGUNDO PLANO", "INICIO Y SEGUNDO PLANO";
     autostart_title: "Start with the computer", "Iniciar com o computador", "Iniciar con el equipo";
-    autostart_desc: "Opens Reminders Check minimized in the tray when you turn on the computer.", "Abre o Reminders Check minimizado na bandeja ao ligar o computador.", "Abre Reminders Check minimizado en la bandeja al encender el equipo.";
+    autostart_desc: "Opens Memori minimized in the tray when you turn on the computer.", "Abre o Memori minimizado na bandeja ao ligar o computador.", "Abre Memori minimizado en la bandeja al encender el equipo.";
     close_to_tray_title: "Keep running in the background when closed", "Continuar em segundo plano ao fechar", "Seguir en segundo plano al cerrar";
     close_to_tray_desc: "When you close the window, the app stays active in the tray to alert you about reminders. To exit, use “Quit” in the tray menu.", "Ao fechar a janela, o app segue ativo na bandeja para avisar dos lembretes. Para encerrar, use “Sair” no menu da bandeja.", "Al cerrar la ventana, la app sigue activa en la bandeja para avisarte de los recordatorios. Para salir, usa “Salir” en el menú de la bandeja.";
     close_to_tray_desc_no_tray: "The system tray is not available in this environment, so the app will need to exit when the window is closed.", "A bandeja do sistema não está disponível neste ambiente, então o app precisará ser encerrado ao fechar a janela.", "La bandeja del sistema no está disponible en este entorno, así que la app tendrá que cerrarse al cerrar la ventana.";
@@ -1549,22 +1550,22 @@ define_tr! {
     enabled_label: "Enabled", "Ativado", "Activado";
     send_test: "Send test", "Enviar teste", "Enviar prueba";
     sending: "Sending...", "Enviando...", "Enviando...";
-    test_message: "✅ Reminders Check test message — remote notifications are working!", "✅ Mensagem de teste do Reminders Check — as notificações remotas estão funcionando!", "✅ Mensaje de prueba de Reminders Check — ¡las notificaciones remotas funcionan!";
+    test_message: "✅ Memori test message — remote notifications are working!", "✅ Mensagem de teste do Memori — as notificações remotas estão funcionando!", "✅ Mensaje de prueba de Memori — ¡las notificaciones remotas funcionan!";
     status_ok: "Sent successfully.", "Enviado com sucesso.", "Enviado correctamente.";
     test_missing_fields: "Fill in the fields to send a test.", "Preencha os campos para enviar um teste.", "Completa los campos para enviar una prueba.";
     credentials_note: "Credentials are stored locally in reminders.json and are not included in backups.", "As credenciais ficam salvas localmente em reminders.json e não entram nos backups.", "Las credenciales se guardan localmente en reminders.json y no se incluyen en las copias de seguridad.";
     unsupported_title: "Why WhatsApp and Signal are not supported", "Por que WhatsApp e Signal não têm suporte", "Por qué WhatsApp y Signal no son compatibles";
-    unsupported_intro: "Reminders Check only includes channels with an official, free and safe way to send automated messages.", "O Reminders Check só inclui canais com um meio oficial, gratuito e seguro de enviar mensagens automáticas.", "Reminders Check solo incluye canales con una forma oficial, gratuita y segura de enviar mensajes automáticos.";
+    unsupported_intro: "Memori only includes channels with an official, free and safe way to send automated messages.", "O Memori só inclui canais com um meio oficial, gratuito e seguro de enviar mensagens automáticas.", "Memori solo incluye canales con una forma oficial, gratuita y segura de enviar mensajes automáticos.";
     whatsapp_unsupported_title: "WhatsApp — not supported", "WhatsApp — sem suporte", "WhatsApp — no compatible";
-    whatsapp_unsupported_body: "WhatsApp does not offer a free, open API for personal accounts. Official automated messages require the WhatsApp Business Platform (Meta), with a verified business account and paid message templates. Unofficial libraries that connect a personal number violate WhatsApp's terms and can get the number banned. For these reasons, Reminders Check does not include WhatsApp.", "O WhatsApp não oferece uma API gratuita e aberta para contas pessoais. Mensagens automáticas oficiais exigem a Plataforma WhatsApp Business (Meta), com conta comercial verificada e modelos de mensagem pagos. Bibliotecas não oficiais que conectam um número pessoal violam os termos do WhatsApp e podem levar ao banimento do número. Por isso, o Reminders Check não inclui o WhatsApp.", "WhatsApp no ofrece una API gratuita y abierta para cuentas personales. Los mensajes automáticos oficiales requieren la Plataforma WhatsApp Business (Meta), con una cuenta comercial verificada y plantillas de mensaje pagadas. Las bibliotecas no oficiales que conectan un número personal violan los términos de WhatsApp y pueden provocar el bloqueo del número. Por eso, Reminders Check no incluye WhatsApp.";
+    whatsapp_unsupported_body: "WhatsApp does not offer a free, open API for personal accounts. Official automated messages require the WhatsApp Business Platform (Meta), with a verified business account and paid message templates. Unofficial libraries that connect a personal number violate WhatsApp's terms and can get the number banned. For these reasons, Memori does not include WhatsApp.", "O WhatsApp não oferece uma API gratuita e aberta para contas pessoais. Mensagens automáticas oficiais exigem a Plataforma WhatsApp Business (Meta), com conta comercial verificada e modelos de mensagem pagos. Bibliotecas não oficiais que conectam um número pessoal violam os termos do WhatsApp e podem levar ao banimento do número. Por isso, o Memori não inclui o WhatsApp.", "WhatsApp no ofrece una API gratuita y abierta para cuentas personales. Los mensajes automáticos oficiales requieren la Plataforma WhatsApp Business (Meta), con una cuenta comercial verificada y plantillas de mensaje pagadas. Las bibliotecas no oficiales que conectan un número personal violan los términos de WhatsApp y pueden provocar el bloqueo del número. Por eso, Memori no incluye WhatsApp.";
     signal_unsupported_title: "Signal — not supported", "Signal — sem suporte", "Signal — no compatible";
-    signal_unsupported_body: "Signal has no official bot API for sending automated messages. The only way to automate a Signal account is to self-host a bridge such as signal-cli linked to a phone number, which needs a computer or server running all the time and constant maintenance. For this reason, Reminders Check does not include Signal.", "O Signal não tem uma API oficial de bots para enviar mensagens automáticas. A única forma de automatizar uma conta do Signal é hospedar por conta própria uma ponte como o signal-cli vinculada a um número de telefone, o que exige um computador ou servidor ligado o tempo todo e manutenção constante. Por isso, o Reminders Check não inclui o Signal.", "Signal no tiene una API oficial de bots para enviar mensajes automáticos. La única forma de automatizar una cuenta de Signal es alojar por cuenta propia un puente como signal-cli vinculado a un número de teléfono, lo que exige un equipo o servidor encendido todo el tiempo y mantenimiento constante. Por eso, Reminders Check no incluye Signal.";
+    signal_unsupported_body: "Signal has no official bot API for sending automated messages. The only way to automate a Signal account is to self-host a bridge such as signal-cli linked to a phone number, which needs a computer or server running all the time and constant maintenance. For this reason, Memori does not include Signal.", "O Signal não tem uma API oficial de bots para enviar mensagens automáticas. A única forma de automatizar uma conta do Signal é hospedar por conta própria uma ponte como o signal-cli vinculada a um número de telefone, o que exige um computador ou servidor ligado o tempo todo e manutenção constante. Por isso, o Memori não inclui o Signal.", "Signal no tiene una API oficial de bots para enviar mensajes automáticos. La única forma de automatizar una cuenta de Signal es alojar por cuenta propia un puente como signal-cli vinculado a un número de teléfono, lo que exige un equipo o servidor encendido todo el tiempo y mantenimiento constante. Por eso, Memori no incluye Signal.";
     unsupported_use_instead: "To receive alerts on your phone, use Telegram or Discord above.", "Para receber avisos no celular, use o Telegram ou o Discord acima.", "Para recibir avisos en tu teléfono, usa Telegram o Discord arriba.";
     section_data: "YOUR DATA", "SEUS DADOS", "TUS DATOS";
     data_location: "Your reminders and calendar events are saved on this computer at:", "Seus lembretes e eventos do calendário ficam salvos neste computador em:", "Tus recordatorios y eventos del calendario se guardan en este equipo en:";
     backup_hint: "The backup includes reminders and calendar events (credentials are never included). Use it to move your data to another computer or recover after formatting your PC.", "O backup inclui lembretes e eventos do calendário (as credenciais nunca entram). Use para levar seus dados para outro computador ou recuperar depois de formatar o PC.", "La copia de seguridad incluye recordatorios y eventos del calendario (las credenciales nunca se incluyen). Úsala para llevar tus datos a otro equipo o recuperarlos después de formatear el PC.";
     section_about: "ABOUT", "SOBRE", "ACERCA DE";
-    about_tagline: "Recurring reminders that renew with every check-in. Open source and free.", "Lembretes recorrentes que se renovam a cada conferência. Código aberto e gratuito.", "Recordatorios recurrentes que se renuevan con cada revisión. Código abierto y gratuito.";
+    about_tagline: "Never miss what matters. Recurring reminders, calendar events and free games — open source and free.", "Nunca perca o que importa. Lembretes recorrentes, eventos do calendário e jogos grátis — código aberto e gratuito.", "Nunca dejes pasar lo que importa. Recordatorios recurrentes, eventos del calendario y juegos gratis — código abierto y gratuito.";
     open_repo_hint: "Open the project page in the browser", "Abrir a página do projeto no navegador", "Abrir la página del proyecto en el navegador";
     github_button: "GitHub", "GitHub", "GitHub";
     close: "Close", "Fechar", "Cerrar";
@@ -1583,18 +1584,18 @@ define_tr! {
     few_minutes: "a few minutes", "poucos minutos", "pocos minutos";
 
     // ----- Notificações / bandeja / toasts -----
-    tray_open: "Open Reminders Check", "Abrir Reminders Check", "Abrir Reminders Check";
+    tray_open: "Open Memori", "Abrir Memori", "Abrir Memori";
     tray_new: "New reminder", "Novo lembrete", "Nuevo recordatorio";
     tray_quit: "Quit", "Sair", "Salir";
     toast_done: "Done", "Conferido", "Hecho";
     toast_open: "Open", "Abrir", "Abrir";
     nothing_to_export: "You do not have any reminders or calendar events to export yet.", "Você ainda não tem lembretes ou eventos de calendário para exportar.", "Aún no tienes recordatorios ni eventos de calendario para exportar.";
     import_empty_file: "The file contains no reminders or calendar events.", "O arquivo não contém lembretes nem eventos de calendário.", "El archivo no contiene recordatorios ni eventos de calendario.";
-    autostart_on: "Reminders Check will start with your computer, minimized in the tray.", "O Reminders Check vai iniciar junto com o computador, minimizado na bandeja.", "Reminders Check se iniciará con tu equipo, minimizado en la bandeja.";
+    autostart_on: "Memori will start with your computer, minimized in the tray.", "O Memori vai iniciar junto com o computador, minimizado na bandeja.", "Memori se iniciará con tu equipo, minimizado en la bandeja.";
     autostart_off: "Automatic startup disabled.", "Inicialização automática desativada.", "Inicio automático desactivado.";
     close_to_tray_on: "When you close the window, the app will keep running in the tray.", "Ao fechar a janela, o app continuará rodando na bandeja.", "Al cerrar la ventana, la app seguirá ejecutándose en la bandeja.";
-    close_to_tray_off: "When you close the window, Reminders Check will exit.", "Ao fechar a janela, o Reminders Check será encerrado.", "Al cerrar la ventana, Reminders Check se cerrará.";
-    tray_hint_title: "Reminders Check keeps running", "O Reminders Check continua rodando", "Reminders Check sigue ejecutándose";
+    close_to_tray_off: "When you close the window, Memori will exit.", "Ao fechar a janela, o Memori será encerrado.", "Al cerrar la ventana, Memori se cerrará.";
+    tray_hint_title: "Memori keeps running", "O Memori continua rodando", "Memori sigue ejecutándose";
     tray_hint_body: "Reminders stay active in the background. To open it again, click the tray icon. To exit, use “Quit” in the tray menu.", "Os lembretes seguem ativos em segundo plano. Para abrir de novo, clique no ícone da bandeja. Para encerrar, use “Sair” no menu da bandeja.", "Los recordatorios siguen activos en segundo plano. Para abrirla de nuevo, haz clic en el icono de la bandeja. Para salir, usa “Salir” en el menú de la bandeja.";
 
     // ----- Armazenamento / backups -----
@@ -1602,10 +1603,10 @@ define_tr! {
     local_backup: "a local backup", "backup local", "una copia local";
     import_invalid_json: "The file is not valid JSON.", "O arquivo não é um JSON válido.", "El archivo no es un JSON válido.";
     import_too_many: "The file contains too many reminders.", "O arquivo contém lembretes demais.", "El archivo contiene demasiados recordatorios.";
-    import_not_backup: "This file does not look like a Reminders Check backup.", "Este arquivo não parece ser um backup do Reminders Check.", "Este archivo no parece ser una copia de seguridad de Reminders Check.";
+    import_not_backup: "This file does not look like a Memori backup.", "Este arquivo não parece ser um backup do Memori.", "Este archivo no parece ser una copia de seguridad de Memori.";
     export_dialog_title: "Export backup", "Exportar backup", "Exportar copia de seguridad";
     import_dialog_title: "Import backup", "Importar backup", "Importar copia de seguridad";
-    backup_filter_name: "Reminders Check backup", "Backup do Reminders Check", "Copia de seguridad de Reminders Check";
+    backup_filter_name: "Memori backup", "Backup do Memori", "Copia de seguridad de Memori";
     json_file_type: "JSON file", "Arquivo JSON", "Archivo JSON";
 
     // ----- Calendário / eventos -----
@@ -1646,7 +1647,9 @@ define_tr! {
     popup_open_calendar: "Open in calendar", "Abrir no calendário", "Abrir en el calendario";
     popup_calendar_badge: "Calendar event", "Evento do calendário", "Evento del calendario";
     calendars_title: "Calendars", "Calendários", "Calendarios";
-    calendars_subtitle: "Activate ready-made calendars, import events from the internet or a file, and manage your own events.", "Ative calendários prontos, importe eventos da internet ou de um arquivo e gerencie seus próprios eventos.", "Activa calendarios listos, importa eventos de internet o de un archivo y gestiona tus propios eventos.";
+    calendars_subtitle: "Activate ready-made calendars and import or export events from the internet or a file.", "Ative calendários prontos e importe ou exporte eventos da internet ou de um arquivo.", "Activa calendarios listos e importa o exporta eventos de internet o de un archivo.";
+    events_title: "Events", "Eventos", "Eventos";
+    events_subtitle: "Manage your own calendar events. Each one opens a popup every year at the scheduled time.", "Gerencie seus próprios eventos do calendário. Cada um abre um popup todo ano no horário programado.", "Gestiona tus propios eventos del calendario. Cada uno abre un popup cada año a la hora programada.";
     section_builtin_calendars: "READY-MADE CALENDARS", "CALENDÁRIOS PRONTOS", "CALENDARIOS LISTOS";
     section_import_calendar: "IMPORT A CALENDAR", "IMPORTAR UM CALENDÁRIO", "IMPORTAR UN CALENDARIO";
     section_my_events: "MY EVENTS", "MEUS EVENTOS", "MIS EVENTOS";
@@ -1726,7 +1729,7 @@ define_tr! {
     free_games_empty_body: "When a store gives away a game, early access or key, it will show up here. You can also click Refresh to check again.", "Quando uma loja liberar um jogo, acesso antecipado ou chave, ele aparece aqui. Você também pode clicar em Atualizar para verificar de novo.", "Cuando una tienda regale un juego, acceso anticipado o clave, aparecerá aquí. También puedes hacer clic en Actualizar para comprobar de nuevo.";
     free_games_loading: "Checking offers...", "Verificando ofertas...", "Comprobando ofertas...";
     free_games_load_hint: "The first check may take a few seconds.", "A primeira verificação pode levar alguns segundos.", "La primera comprobación puede tardar unos segundos.";
-    free_games_open_offer: "Open offer", "Abrir oferta", "Abrir oferta";
+    free_games_open_offer: "Redeem", "Resgatar", "Canjear";
     free_games_free_label: "FREE", "GRÁTIS", "GRATIS";
     free_games_ends_label: "Ends", "Termina", "Termina";
     free_games_starts_label: "Starts", "Começa", "Empieza";

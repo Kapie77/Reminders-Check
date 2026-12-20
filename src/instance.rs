@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - instância única e ativação por protocolo (reminders-check://).
+// Memori - instância única e ativação por protocolo (reminders-check://).
 //
 // Uma segunda execução do app (por exemplo, ao clicar em um botão de uma
 // notificação do Windows, ou ao abrir o atalho com o app já na bandeja) envia

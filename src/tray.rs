@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - ícone na bandeja do sistema (Windows, macOS e Linux/StatusNotifierItem).
+// Memori - ícone na bandeja do sistema (Windows, macOS e Linux/StatusNotifierItem).
 
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -80,7 +80,7 @@ pub fn setup(ctx: &Context, icon_png: &[u8], tr: &Tr) -> Option<TrayHandle> {
     let icon = make_icon(icon_png)?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("Reminders Check")
+        .with_tooltip("Memori")
         .with_icon(icon)
         .with_menu_on_left_click(false)
         .build()

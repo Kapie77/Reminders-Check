@@ -1,16 +1,16 @@
 [package]
-name = "reminders-check"
+name = "memori"
 version = "1.4.0"
 edition = "2021"
 rust-version = "1.92"
-description = "Reminders Check - recurring reminders that renew with every check-in"
+description = "Memori - never miss what matters. Recurring reminders, calendar events and free games."
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Kapie77/Reminders-Check"
 authors = ["Kapie77"]
 build = "build.rs"
 
 [[bin]]
-name = "reminders-check"
+name = "memori"
 path = "src/main.rs"
 
 [dependencies]

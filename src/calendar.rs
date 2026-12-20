@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - calendário anual: calendários prontos, imagens, importação
+// Memori - calendário anual: calendários prontos, imagens, importação
 // (JSON/ICS e URL) e exportação de eventos.
 
 use std::fs;
@@ -776,7 +776,7 @@ pub fn fetch_calendar(url: &str) -> Result<String, FetchError> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(25))
-        .user_agent(concat!("RemindersCheck/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Memori/", env!("CARGO_PKG_VERSION")))
         .build();
     let response = agent.get(url).call().map_err(|_| FetchError::Network)?;
     let status = response.status();

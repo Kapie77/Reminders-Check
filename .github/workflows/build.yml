@@ -15,14 +15,14 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: reminders-check-windows
-            path: target/release/reminders-check.exe
+            artifact: memori-windows
+            path: target/release/memori.exe
           - os: ubuntu-latest
-            artifact: reminders-check-linux
-            path: target/release/reminders-check
+            artifact: memori-linux
+            path: target/release/memori
           - os: macos-latest
-            artifact: reminders-check-macos
-            path: target/release/reminders-check
+            artifact: memori-macos
+            path: target/release/memori
 
     steps:
       - uses: actions/checkout@v4

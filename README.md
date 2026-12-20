@@ -1,23 +1,26 @@
-# Reminders Check
+# Memori
 
-**Recurring reminders that renew with every check-in — plus an annual calendar and free game alerts.**
+**Never miss what matters.**
 
-Write down tasks that need to be done from time to time — like *signing in to your email account every 6 months* or *backing up your PC every month*. When the due date arrives, Reminders Check alerts you with a system notification (and, optionally, Telegram or Discord). Once you are done, click **Done** and the count starts over from now.
+Memori is a recurring reminder, annual calendar and free game alert app in one place. Write down tasks that need to be done from time to time — like *signing in to your email account every 6 months* or *backing up your PC every month*. When the due date arrives, Memori alerts you with a system notification (and, optionally, Telegram or Discord). Once you are done, click **Done** and the count starts over from now.
 
-It also includes a separate **Calendar** screen with annual events: birthdays, holidays and special dates open a popup every year on the scheduled day and time, with an optional description and image. Activate ready-made calendars, import your own from a JSON/ICS file or URL, and manage every event in one place.
+It also includes a separate **Calendar** area with annual events: birthdays, holidays and special dates open a popup every year on the scheduled day and time, with an optional description and image. Activate ready-made calendars, import or export your own from a JSON/ICS file or URL, and manage your own events in the **Events** tab.
 
 And a **Free Games** screen that checks Epic Games, Steam, GOG and other stores for free games, early access offers and key giveaways — and alerts you when a new offer appears.
 
 A lightweight native desktop app built with Rust, with dark (Epic Games–inspired) and light themes, English by default (plus Portuguese and Spanish), and your data kept 100% local.
 
-![Reminders Check main window](docs/screenshot-main.png)
+> **About the rename:** Memori was previously called Reminders Check. To keep your existing data and notifications working, the data folder and the `reminders-check://` notification protocol keep their original names, old backups still import, and the autostart entry is migrated automatically.
+
+![Memori main window](docs/screenshot-main.png)
 
 ## Features
 
-- **Annual calendar (default screen)**: a month grid completely separate from reminders. Events repeat every year on their month and day at the scheduled time and open a popup with title, description and optional image. Easter-based events follow the movable date automatically, and February 29 falls back to February 28 in non-leap years.
+- **Annual calendar (default screen)**: a month grid completely separate from reminders. Events repeat every year on their month and day at the scheduled time and open a popup with title, description and optional image. Changing the year plays a smooth slide/fade transition so the new year is easy to notice. Easter-based events follow the movable date automatically, and February 29 falls back to February 28 in non-leap years.
 - **Ready-made calendars**: activate **Western Calendar** (New Year, Valentine's Day, Easter, Halloween and Christmas) or **Brazil Holidays** (Brazilian national holidays, including Easter and Christmas) with one click. Each comes with localized titles, descriptions and illustrations; activating a second pack skips holidays that are already in your calendar.
-- **Import and export calendars**: import events from a local **JSON** or **ICS** file or from an internet **URL**, choosing to merge new events or replace all events. Export all your events as a JSON calendar file.
-- **Free Games alerts (optional)**: turn on **Free game alerts** to hear about free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores. Offers are checked every 15 minutes in the background (and can be refreshed manually), listed in the **Free Games** screen with cover images and active and upcoming sections, and each new active offer alerts once through the in-app popup, native notification and any enabled remote channels (Telegram/Discord). The first check after enabling records current offers silently, so you are not flooded with old offers.
+- **Events tab**: manage your own calendar events in a dedicated **Calendar → Events** tab, separate from calendar packs and import/export. Each event opens a popup every year on its date and time.
+- **Import and export calendars**: in **Calendar → Calendars**, import events from a local **JSON** or **ICS** file or from an internet **URL**, choosing to merge new events or replace all events. Export all your events as a JSON calendar file.
+- **Free Games alerts (optional)**: turn on **Free game alerts** to hear about free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores. Offers are checked every 15 minutes in the background (and can be refreshed manually), listed in the **Free Games** screen with cover images, with **Upcoming** first and **Active offers** after it. Each card has a clear **Redeem** button, and each new active offer alerts once through the in-app popup, native notification and any enabled remote channels (Telegram/Discord). The first check after enabling records current offers silently, so you are not flooded with old offers.
 - **Channel icons and clear explanations**: Telegram and Discord cards show their icons, and Settings explains in English, Portuguese and Spanish why **WhatsApp** and **Signal** are not supported.
 - **Store and project icons**: Free Games store chips use the Epic Games, Steam, GOG and itch.io logos (with a fallback for other stores), and the **GitHub** button in Settings → About opens the project page.
 - **Recurring reminders** with intervals in days, weeks, months or years.
@@ -39,18 +42,16 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 | Calendar (Dark theme) | Reminders |
 | --- | --- |
 | ![Calendar](docs/screenshot-main.png) | ![Reminders](docs/screenshot-reminders.png) |
-| **Calendars manager** | **New calendar event** |
-| ![Calendars manager](docs/screenshot-calendars.png) | ![New calendar event](docs/screenshot-event-editor.png) |
-| **Calendar event popup** | **New reminder** |
-| ![Calendar event popup](docs/screenshot-calendar-popup.png) | ![New reminder](docs/screenshot-editor.png) |
-| **Settings** | **Windows notification** |
-| ![Settings](docs/screenshot-settings.png) | ![Windows notification](docs/screenshot-notification.png) |
-| **Light theme** | **Light theme settings** |
-| ![Light theme](docs/screenshot-main-light.png) | ![Light theme settings](docs/screenshot-settings-light.png) |
-
-### Free Games
-
-![Free Games screen](docs/screenshot-free-games.png)
+| **Events tab** | **Calendars manager** |
+| ![Events tab](docs/screenshot-events.png) | ![Calendars manager](docs/screenshot-calendars.png) |
+| **New calendar event** | **Calendar event popup** |
+| ![New calendar event](docs/screenshot-event-editor.png) | ![Calendar event popup](docs/screenshot-calendar-popup.png) |
+| **New reminder** | **Settings** |
+| ![New reminder](docs/screenshot-editor.png) | ![Settings](docs/screenshot-settings.png) |
+| **Windows notification** | **Light theme** |
+| ![Windows notification](docs/screenshot-notification.png) | ![Light theme](docs/screenshot-main-light.png) |
+| **Light theme settings** | **Free Games** |
+| ![Light theme settings](docs/screenshot-settings-light.png) | ![Free Games screen](docs/screenshot-free-games.png) |
 
 ### Remote notifications
 
@@ -68,8 +69,9 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 
 The **Calendar** screen is the first screen on startup and lives in its own sidebar group, separate from reminders:
 
-- **Calendar → Month**: month grid (Monday first) with event chips on every date. Click a day to see its events in the side panel, double-click a day (or use **New event on this day**) to create an event on that date, click the month/year button to open a picker table and jump directly to any month and year, and use the arrows or **Today** to navigate.
-- **Calendar → Calendars**: activate or remove ready-made calendars, import calendars from a URL or file, export your events, and edit or delete any event in **My events**.
+- **Calendar → Month**: month grid (Monday first) with event chips on every date. Click a day to see its events in the side panel, double-click a day (or use **New event on this day**) to create an event on that date, click the month/year button to open a picker table and jump directly to any month and year, and use the arrows or **Today** to navigate. When the year changes, the year label slides and the grid fades/flashes briefly so the transition is clearly visible.
+- **Calendar → Events**: manage your own events — create new ones, and edit or delete any event in **My events**.
+- **Calendar → Calendars**: activate or remove ready-made calendars and import or export calendars from a URL or file. Your own events live in the **Events** tab.
 
 ### Events
 
@@ -125,7 +127,7 @@ Supported formats:
 
 ```json
 {
-  "app": "Reminders Check",
+  "app": "Memori",
   "format": 1,
   "kind": "calendar",
   "exported_at": "2026-12-19T18:00:00Z",
@@ -138,7 +140,7 @@ Supported formats:
 
 The **Free Games** screen lives in its own sidebar group (**Free Games → Offers**) and follows the idea of Discord "free game" bots:
 
-- **What it shows**: active free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores, plus an **Upcoming** section with offers that have not started yet. Each card shows its cover image, the store, the kind of offer, the original value (when available), start/end dates, the description and an **Open offer** button. The alert popup also displays a wide cover image.
+- **What it shows**: active free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores. **Upcoming** offers appear first, followed by **Active offers**. Each card shows its cover image, the store, the kind of offer, the original value (when available), start/end dates, the description and a **Redeem** button that opens the store page. The alert popup also displays a wide cover image.
 - **Sources**: [GamerPower](https://www.gamerpower.com/) (PC games, early access and key giveaways) and the official **Epic Games Store** free promotions feed. Duplicates are merged, preferring the official Epic entry, and if one source fails the other is still shown. Cover images are loaded in the background from the offer's image URL, resized to a small thumbnail and kept only in memory.
 - **Alerts**: enable **Free game alerts** on the Free Games screen or in **Settings → Free games**. The first successful check records the offers that are already active without alerting; after that, each new active offer alerts once. Upcoming offers are listed but only alert after they become active. Disabling alerts clears pending popups; enabling again records the current offers silently before alerting on new ones.
 - **Channels**: each new offer shows an in-app popup and toast, sends a native system notification and, when configured, a Telegram/Discord remote message. The window is brought to the front when an alert arrives.
@@ -179,7 +181,7 @@ The change applies immediately to the whole interface, tray menu, toasts, Window
 
 ## Remote notifications
 
-Reminders Check can send an alert message whenever a reminder fires (the first alert and each repeat) to one or both channels below. Sending happens in a background thread, so the interface never blocks.
+Memori can send an alert message whenever a reminder fires (the first alert and each repeat) to one or both channels below. Sending happens in a background thread, so the interface never blocks.
 
 > **Note:** remote notifications are alert-only (one-way). Marking a reminder as done still happens in the app or in the system notification. WhatsApp and Signal are not supported — see [WhatsApp](#whatsapp-not-supported) and [Signal](#signal-not-supported) below, and the in-app explanation cards in **Settings → Remote notifications**.
 
@@ -199,7 +201,7 @@ Each remote notification card in **Settings → Remote notifications** has its c
    ```
 
 7. Look for `"chat":{"id":` in the response — that number is your **Chat ID**.
-8. In Reminders Check, open **Settings → Remote notifications → Telegram**, enable it, paste the **bot token** and **Chat ID**, and click **Send test**.
+8. In Memori, open **Settings → Remote notifications → Telegram**, enable it, paste the **bot token** and **Chat ID**, and click **Send test**.
 
 #### Chat ID formats
 
@@ -209,23 +211,23 @@ Each remote notification card in **Settings → Remote notifications** has its c
 | Common group | Negative number | `-987654321` |
 | Supergroup / Channel | Starts with `-100` | `-1001234567890` |
 
-> **Why not a shared bot token?** Reminders Check is an open-source desktop app, so a developer-owned token shipped inside it could be extracted and abused by anyone (spam, rate limits, bot revocation). Telegram also requires each chat to start the bot before receiving messages, and a shared bot would need a trusted backend to pair users securely. Creating your own bot keeps credentials private and works with no server.
+> **Why not a shared bot token?** Memori is an open-source desktop app, so a developer-owned token shipped inside it could be extracted and abused by anyone (spam, rate limits, bot revocation). Telegram also requires each chat to start the bot before receiving messages, and a shared bot would need a trusted backend to pair users securely. Creating your own bot keeps credentials private and works with no server.
 
 ### Discord
 
 1. Open **Server Settings → Integrations → Create Webhook** (in some versions, **New Webhook**).
 2. Give it a name, choose the channel and click **Copy Webhook URL** (it looks like `https://discord.com/api/webhooks/...`).
-3. In Reminders Check, open **Settings → Remote notifications → Discord**, enable it, paste the **Webhook URL**, and click **Send test**.
+3. In Memori, open **Settings → Remote notifications → Discord**, enable it, paste the **Webhook URL**, and click **Send test**.
 
 Only `https://` webhook URLs hosted on Discord domains (`discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com`) are accepted. Messages are truncated to fit Discord's 2000-character limit and mentions are disabled.
 
 ### WhatsApp (not supported)
 
-WhatsApp does not offer a free, open API for personal accounts. Official automated messages require the **WhatsApp Business Platform (Meta)**, with a verified business account and paid message templates. Unofficial libraries that connect a personal phone number violate WhatsApp's terms and can get the number banned. For these reasons, Reminders Check does not include WhatsApp.
+WhatsApp does not offer a free, open API for personal accounts. Official automated messages require the **WhatsApp Business Platform (Meta)**, with a verified business account and paid message templates. Unofficial libraries that connect a personal phone number violate WhatsApp's terms and can get the number banned. For these reasons, Memori does not include WhatsApp.
 
 ### Signal (not supported)
 
-Signal has no official bot API for sending automated messages. The only way to automate a Signal account is to self-host a bridge such as `signal-cli`, linked to a phone number, which requires a computer or server running all the time and constant maintenance. For this reason, Reminders Check does not include Signal.
+Signal has no official bot API for sending automated messages. The only way to automate a Signal account is to self-host a bridge such as `signal-cli`, linked to a phone number, which requires a computer or server running all the time and constant maintenance. For this reason, Memori does not include Signal.
 
 Both explanations are shown right inside Settings in English, Portuguese and Spanish, next to the WhatsApp and Signal icons.
 
@@ -237,13 +239,13 @@ Both explanations are shown right inside Settings in English, Portuguese and Spa
 
 ## Download and run
 
-Prebuilt executables for each release can be downloaded from the **Actions** tab (artifacts `reminders-check-windows`, `reminders-check-linux` and `reminders-check-macos` produced by the build workflow) or built from source.
+Prebuilt executables for each release can be downloaded from the **Actions** tab (artifacts `memori-windows`, `memori-linux` and `memori-macos` produced by the build workflow) or built from source.
 
 ### Windows
 
-Requires Windows 10 or 11. The executable is `reminders-check.exe` and needs no installation — put it in any folder and run it. The icon, metadata and Windows resources are embedded in the `.exe`.
+Requires Windows 10 or 11. The executable is `memori.exe` and needs no installation — put it in any folder and run it. The icon, metadata and Windows resources are embedded in the `.exe`.
 
-- Notifications use the AppUserModelID `Kapie77.RemindersCheck` and the `reminders-check://` protocol, registered automatically under `HKCU\Software\Classes` on first run (no administrator privileges required).
+- Notifications use the AppUserModelID `Kapie77.Memori` and the `reminders-check://` protocol (kept for compatibility with existing notifications), registered automatically under `HKCU\Software\Classes` on first run (no administrator privileges required).
 - The toast **Done** button triggers `reminders-check://check/<id>`; **Open** triggers `reminders-check://open`. If the app is closed, Windows starts it and the action is applied as soon as it opens.
 - If you move the executable to another folder, run it once to update the protocol registration and the autostart path.
 
@@ -257,7 +259,7 @@ sudo apt-get install -y build-essential pkg-config libx11-dev libxcb1-dev \
   libwayland-dev libxcursor-dev libxrandr-dev libxi-dev \
   libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --release
-./target/release/reminders-check
+./target/release/memori
 ```
 
 - The tray uses the **KSNI (StatusNotifierItem)** backend — works on KDE Plasma, GNOME with the AppIndicator extension, Xfce, Cinnamon and others. If no tray is available, the app opens with the window visible as usual.
@@ -269,7 +271,7 @@ Requires the Xcode command line tools (`xcode-select --install`):
 
 ```bash
 cargo build --release
-./target/release/reminders-check
+./target/release/memori
 ```
 
 - The icon sits in the menu bar; notifications use Notification Center via `osascript`; autostart uses a LaunchAgent.
@@ -282,7 +284,7 @@ Requires Rust 1.92+ with the MSVC toolchain (Visual Studio Build Tools with *Des
 git clone https://github.com/Kapie77/Reminders-Check.git
 cd Reminders-Check
 cargo build --release
-.\target\release\reminders-check.exe
+.\target\release\memori.exe
 ```
 
 The workflow in `.github/workflows/build.yml` tests and builds automatically on all three platforms on every push.
@@ -302,13 +304,13 @@ Enabled by default in **Settings → Start with the computer**:
 
 | System | Mechanism |
 | --- | --- |
-| Windows | `Reminders Check` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--minimized` |
+| Windows | `Memori` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--minimized` (an existing `Reminders Check` entry is migrated automatically) |
 | Linux | `.desktop` file in `~/.config/autostart` (XDG Autostart) |
 | macOS | LaunchAgent in `~/Library/LaunchAgents` |
 
 ### Backup and restore
 
-In **Export backup**, the app suggests a name such as `reminders-check-backup-2026-12-19.json` and writes all reminders **and calendar events** as readable JSON. In **Import backup**, pick the file and choose how to apply it:
+In **Export backup**, the app suggests a name such as `memori-backup-2026-12-19.json` and writes all reminders **and calendar events** as readable JSON. In **Import backup**, pick the file and choose how to apply it:
 
 - **Merge with current**: adds only reminders and calendar events that are not yet in your list (compared by identifier) and reports how many are new.
 - **Replace all reminders and events**: deletes the current reminders and calendar events and uses only the backup content.
@@ -317,7 +319,7 @@ The backup format is:
 
 ```json
 {
-  "app": "Reminders Check",
+  "app": "Memori",
   "format": 2,
   "exported_at": "2026-12-19T18:00:00Z",
   "reminders": [ ... ],
@@ -325,7 +327,7 @@ The backup format is:
 }
 ```
 
-Import also accepts older format 1 backups (reminders only), an app data file or a plain list of reminders. Settings and remote notification credentials are not part of backups.
+Import also accepts older format 1 backups (reminders only), backups exported by the old Reminders Check name, an app data file or a plain list of reminders. Settings and remote notification credentials are not part of backups.
 
 ### Where the data is stored
 
@@ -334,6 +336,8 @@ Import also accepts older format 1 backups (reminders only), an app data file or
 | Windows | `%APPDATA%\Kapie77\RemindersCheck\data\reminders.json` |
 | Linux | `~/.local/share/reminderscheck/reminders.json` (or `$XDG_DATA_HOME/reminderscheck/reminders.json`) |
 | macOS | `~/Library/Application Support/com.Kapie77.RemindersCheck/reminders.json` |
+
+The folder names keep the original `RemindersCheck`/`reminderscheck` identifiers so existing data is preserved after the rename to Memori.
 
 The file is written atomically. If it is corrupted, it is preserved as `reminders.corrupted-YYYYMMDD-HHMMSS.json` and the app starts with a warning, without losing the original file.
 

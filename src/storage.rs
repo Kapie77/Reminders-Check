@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - persistência local, exportação e importação de backups.
+// Memori - persistência local, exportação e importação de backups.
 
 use std::fs;
 use std::io;
@@ -14,12 +14,13 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::Tr;
 use crate::model::{days_in_month, CalendarEvent, CalendarRule, Reminder, Store};
 
-pub const APP_NAME: &str = "Reminders Check";
+pub const APP_NAME: &str = "Memori";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Tamanho máximo aceito para a imagem embutida de um evento (data URL).
 pub const MAX_IMAGE_DATA_URL: usize = 8 * 1024 * 1024;
 
 /// Diretório de dados do aplicativo (criado sob demanda).
+/// Mantém o identificador original para preservar dados de instalações anteriores.
 pub fn data_dir() -> PathBuf {
     if let Some(dirs) = ProjectDirs::from("com", "Kapie77", "RemindersCheck") {
         dirs.data_dir().to_path_buf()
@@ -217,7 +218,7 @@ pub fn export_backup(store: &Store, path: &Path) -> Result<BackupCounts, String>
     })
 }
 
-/// Lê um backup exportado pelo Reminders Check. Aceita também:
+/// Lê um backup exportado pelo Memori (ou pelo antigo Reminders Check). Aceita também:
 /// - um `Store` completo (arquivo interno `reminders.json`);
 /// - uma lista simples de lembretes;
 /// - backups antigos, só com lembretes.

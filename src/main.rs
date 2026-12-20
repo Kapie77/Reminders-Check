@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - ponto de entrada do aplicativo desktop.
+// Memori - ponto de entrada do aplicativo desktop.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -64,8 +64,8 @@ fn main() -> eframe::Result {
     }
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Reminders Check")
-        .with_app_id("com.kapie77.reminderscheck")
+        .with_title("Memori")
+        .with_app_id("com.kapie77.memori")
         .with_inner_size([1200.0, 780.0])
         .with_min_inner_size([960.0, 640.0]);
 
@@ -80,7 +80,7 @@ fn main() -> eframe::Result {
     };
 
     eframe::run_native(
-        "Reminders Check",
+        "Memori",
         options,
         Box::new(move |cc| {
             Ok(Box::new(RemindersApp::new(

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - notificações nativas do sistema operacional.
+// Memori - notificações nativas do sistema operacional.
 
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ pub type ActionCallback = Arc<dyn Fn(NotifyAction) + Send + Sync>;
 
 /// Identificador do aplicativo para as notificações do Windows.
 #[cfg(target_os = "windows")]
-pub const WINDOWS_APP_ID: &str = "Kapie77.RemindersCheck";
+pub const WINDOWS_APP_ID: &str = "Kapie77.Memori";
 
 #[derive(Clone, Default)]
 pub struct Notifier {
@@ -69,7 +69,7 @@ impl Notifier {
         {
             let _ = (reminder_id, on_action, tr);
             notify_rust::Notification::new()
-                .appname("Reminders Check")
+                .appname("Memori")
                 .summary(&format!("⏰ {title}"))
                 .body(body)
                 .icon("appointment-soon")
@@ -96,7 +96,7 @@ impl Notifier {
         {
             let _ = &self.icon_path;
             tauri_winrt_notification::Toast::new(WINDOWS_APP_ID)
-                .title("Reminders Check")
+                .title("Memori")
                 .text1(title)
                 .text2(body)
                 .duration(tauri_winrt_notification::Duration::Short)
@@ -107,8 +107,8 @@ impl Notifier {
         #[cfg(target_os = "linux")]
         {
             notify_rust::Notification::new()
-                .appname("Reminders Check")
-                .summary(&format!("Reminders Check — {title}"))
+                .appname("Memori")
+                .summary(&format!("Memori — {title}"))
                 .body(body)
                 .icon("dialog-information")
                 .timeout(notify_rust::Timeout::Milliseconds(10_000))
@@ -135,7 +135,7 @@ fn register_windows_aumid(icon_path: &std::path::Path) {
 
     let subkey = format!("Software\\Classes\\AppUserModelId\\{WINDOWS_APP_ID}");
     if let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(subkey) {
-        let _ = key.set_value("DisplayName", &"Reminders Check");
+        let _ = key.set_value("DisplayName", &"Memori");
         let _ = key.set_value("ShowInSettings", &1u32);
         if icon_path.exists() {
             if let Some(path_str) = icon_path.to_str() {
@@ -156,7 +156,7 @@ fn register_windows_protocol() {
     let exe = exe.to_string_lossy().to_string();
     let base = format!("Software\\Classes\\{}", crate::instance::PROTOCOL);
     if let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(base) {
-        let _ = key.set_value("", &"URL:Reminders Check Protocol");
+        let _ = key.set_value("", &"URL:Memori Protocol");
         let _ = key.set_value("URL Protocol", &"");
         if let Ok((command, _)) = key.create_subkey("shell\\open\\command") {
             let _ = command.set_value("", &format!("\"{exe}\" \"%1\""));
@@ -196,7 +196,7 @@ mod windows_toast {
             r#"<toast duration="long" scenario="reminder" activationType="protocol" launch="reminders-check://open">
   <visual>
     <binding template="ToastGeneric">
-      <text>Reminders Check</text>
+      <text>Memori</text>
       <text>{title}</text>
       <text>{body}</text>
     </binding>
@@ -241,7 +241,7 @@ mod macos {
         let body = escape(body);
         let title = escape(title);
         let script = format!(
-            "display notification \"{body}\" with title \"Reminders Check\" subtitle \"{title}\" sound name \"Glass\""
+            "display notification \"{body}\" with title \"Memori\" subtitle \"{title}\" sound name \"Glass\""
         );
         let output = Command::new("osascript")
             .arg("-e")

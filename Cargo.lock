@@ -2205,6 +2205,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "memori"
+version = "1.4.0"
+dependencies = [
+ "auto-launch",
+ "base64",
+ "chrono",
+ "directories",
+ "eframe",
+ "egui",
+ "egui-file-dialog",
+ "image",
+ "notify-rust",
+ "open",
+ "serde",
+ "serde_json",
+ "tauri-winrt-notification",
+ "tray-icon",
+ "ureq",
+ "uuid",
+ "windows",
+ "winreg",
+ "winresource",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3234,31 +3259,6 @@ checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "reminders-check"
-version = "1.4.0"
-dependencies = [
- "auto-launch",
- "base64",
- "chrono",
- "directories",
- "eframe",
- "egui",
- "egui-file-dialog",
- "image",
- "notify-rust",
- "open",
- "serde",
- "serde_json",
- "tauri-winrt-notification",
- "tray-icon",
- "ureq",
- "uuid",
- "windows",
- "winreg",
- "winresource",
 ]
 
 [[package]]

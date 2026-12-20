@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - componentes visuais personalizados (botões, chips, toggle etc.).
+// Memori - componentes visuais personalizados (botões, chips, toggle etc.).
 
 use egui::{
     pos2, vec2, Color32, CornerRadius, CursorIcon, Frame, Margin, Rect, Response, RichText, Role,

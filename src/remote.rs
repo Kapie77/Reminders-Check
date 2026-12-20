@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - envio de notificações remotas (Telegram e Discord).
+// Memori - envio de notificações remotas (Telegram e Discord).
 
 use std::time::Duration;
 

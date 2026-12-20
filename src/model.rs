@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Reminders Check - modelo de dados dos lembretes recorrentes.
+// Memori - modelo de dados dos lembretes recorrentes.
 
 use chrono::{DateTime, Datelike, Duration, Local, Months, NaiveDate, Timelike, Utc};
 use serde::{Deserialize, Serialize};

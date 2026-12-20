@@ -1,23 +1,26 @@
-# Reminders Check
+# Memori
 
-**Lembretes recorrentes que se renovam a cada conferência — e um calendário anual e alertas de jogos grátis.**
+**Nunca perca o que importa.**
 
-Anote tarefas que precisam ser feitas de tempos em tempos — como *entrar na conta de e-mail a cada 6 meses* ou *fazer backup do PC todo mês*. Quando o prazo chega, o Reminders Check avisa com uma notificação do sistema (e, opcionalmente, pelo Telegram ou Discord). Depois de fazer, clique em **Conferido** e a contagem recomeça a partir de agora.
+O Memori reúne lembretes recorrentes, calendário anual e alertas de jogos grátis em um só lugar. Anote tarefas que precisam ser feitas de tempos em tempos — como *entrar na conta de e-mail a cada 6 meses* ou *fazer backup do PC todo mês*. Quando o prazo chega, o Memori avisa com uma notificação do sistema (e, opcionalmente, pelo Telegram ou Discord). Depois de fazer, clique em **Conferido** e a contagem recomeça a partir de agora.
 
-Ele também inclui uma tela de **Calendário** separada, com eventos anuais: aniversários, feriados e datas especiais abrem um popup todo ano no dia e horário programados, com descrição e imagem opcionais. Ative calendários prontos, importe os seus de um arquivo JSON/ICS ou de uma URL e gerencie todos os eventos em um só lugar.
+Ele também inclui uma área de **Calendário** separada, com eventos anuais: aniversários, feriados e datas especiais abrem um popup todo ano no dia e horário programados, com descrição e imagem opcionais. Ative calendários prontos, importe ou exporte os seus de um arquivo JSON/ICS ou de uma URL e gerencie seus próprios eventos na aba **Eventos**.
 
 E uma tela de **Jogos Grátis** que verifica Epic Games, Steam, GOG e outras lojas em busca de jogos grátis, acesso antecipado e sorteios de chaves — e avisa você quando uma nova oferta aparece.
 
 Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher da Epic Games) e claro, inglês como idioma padrão (além de português e espanhol) e dados 100% locais.
 
-![Janela principal do Reminders Check](docs/screenshot-main.png)
+> **Sobre a renomeação:** o Memori antes se chamava Reminders Check. Para manter seus dados e notificações funcionando, a pasta de dados e o protocolo de notificação `reminders-check://` mantêm os nomes originais, backups antigos continuam sendo importados e o item de inicialização automática é migrado automaticamente.
+
+![Janela principal do Memori](docs/screenshot-main.png)
 
 ## Funcionalidades
 
-- **Calendário anual (tela inicial)**: grade mensal totalmente separada dos lembretes. Os eventos se repetem todo ano no mês e dia deles, no horário programado, e abrem um popup com título, descrição e imagem opcional. Eventos baseados na Páscoa acompanham a data móvel automaticamente, e 29 de fevereiro cai em 28 de fevereiro em anos não bissextos.
+- **Calendário anual (tela inicial)**: grade mensal totalmente separada dos lembretes. Os eventos se repetem todo ano no mês e dia deles, no horário programado, e abrem um popup com título, descrição e imagem opcional. Ao mudar o ano, uma transição suave de deslizamento/desaparecimento destaca o novo ano. Eventos baseados na Páscoa acompanham a data móvel automaticamente, e 29 de fevereiro cai em 28 de fevereiro em anos não bissextos.
 - **Calendários prontos**: ative com um clique o **Calendário Ocidental** (Ano Novo, Dia de São Valentim, Páscoa, Halloween e Natal) ou os **Feriados do Brasil** (feriados nacionais, incluindo Páscoa e Natal). Cada um traz títulos, descrições e ilustrações no idioma escolhido; ao ativar um segundo pacote, feriados que já estão no seu calendário são ignorados.
-- **Importar e exportar calendários**: importe eventos de um arquivo local **JSON** ou **ICS** ou de uma **URL** da internet, escolhendo mesclar apenas os novos ou substituir todos os eventos. Exporte todos os seus eventos em um arquivo JSON de calendário.
-- **Alertas de jogos grátis (opcional)**: ative **Alertas de jogos grátis** para saber de jogos grátis, acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas. As ofertas são verificadas a cada 15 minutos em segundo plano (e podem ser atualizadas manualmente), aparecem na tela de **Jogos Grátis** com imagens de capa e seções de ofertas ativas e futuras, e cada nova oferta ativa alerta uma vez pelo popup do app, notificação nativa e pelos canais remotos ativados (Telegram/Discord). A primeira verificação após ativar registra as ofertas atuais em silêncio, para você não ser inundado com ofertas antigas.
+- **Aba Eventos**: gerencie seus próprios eventos do calendário em uma aba dedicada **Calendário → Eventos**, separada dos pacotes de calendário e da importação/exportação. Cada evento abre um popup todo ano na data e horário programados.
+- **Importar e exportar calendários**: em **Calendário → Calendários**, importe eventos de um arquivo local **JSON** ou **ICS** ou de uma **URL** da internet, escolhendo mesclar apenas os novos ou substituir todos os eventos. Exporte todos os seus eventos em um arquivo JSON de calendário.
+- **Alertas de jogos grátis (opcional)**: ative **Alertas de jogos grátis** para saber de jogos grátis, acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas. As ofertas são verificadas a cada 15 minutos em segundo plano (e podem ser atualizadas manualmente), aparecem na tela de **Jogos Grátis** com imagens de capa, com **Em breve** primeiro e **Ofertas ativas** depois. Cada cartão tem um botão **Resgatar** bem visível, e cada nova oferta ativa alerta uma vez pelo popup do app, notificação nativa e pelos canais remotos ativados (Telegram/Discord). A primeira verificação após ativar registra as ofertas atuais em silêncio, para você não ser inundado com ofertas antigas.
 - **Ícones dos canais e explicações claras**: os cartões do Telegram e do Discord mostram seus ícones, e as Configurações explicam em inglês, português e espanhol por que o **WhatsApp** e o **Signal** não têm suporte.
 - **Ícones de lojas e do projeto**: os chips das lojas em Jogos Grátis usam os logotipos da Epic Games, Steam, GOG e itch.io (com alternativa para outras lojas), e o botão **GitHub** em Configurações → Sobre abre a página do projeto.
 - **Lembretes recorrentes** com intervalo em dias, semanas, meses ou anos.
@@ -39,18 +42,16 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 | Calendário (tema Escuro) | Lembretes |
 | --- | --- |
 | ![Calendário](docs/screenshot-main.png) | ![Lembretes](docs/screenshot-reminders.png) |
-| **Gerenciador de calendários** | **Novo evento do calendário** |
-| ![Gerenciador de calendários](docs/screenshot-calendars.png) | ![Novo evento do calendário](docs/screenshot-event-editor.png) |
-| **Popup de evento do calendário** | **Novo lembrete** |
-| ![Popup de evento do calendário](docs/screenshot-calendar-popup.png) | ![Novo lembrete](docs/screenshot-editor.png) |
-| **Configurações** | **Notificação do Windows** |
-| ![Configurações](docs/screenshot-settings.png) | ![Notificação do Windows](docs/screenshot-notification.png) |
-| **Tema claro** | **Configurações no tema claro** |
-| ![Tema claro](docs/screenshot-main-light.png) | ![Configurações no tema claro](docs/screenshot-settings-light.png) |
-
-### Jogos grátis
-
-![Tela de Jogos Grátis](docs/screenshot-free-games.png)
+| **Aba Eventos** | **Gerenciador de calendários** |
+| ![Aba Eventos](docs/screenshot-events.png) | ![Gerenciador de calendários](docs/screenshot-calendars.png) |
+| **Novo evento do calendário** | **Popup de evento do calendário** |
+| ![Novo evento do calendário](docs/screenshot-event-editor.png) | ![Popup de evento do calendário](docs/screenshot-calendar-popup.png) |
+| **Novo lembrete** | **Configurações** |
+| ![Novo lembrete](docs/screenshot-editor.png) | ![Configurações](docs/screenshot-settings.png) |
+| **Notificação do Windows** | **Tema claro** |
+| ![Notificação do Windows](docs/screenshot-notification.png) | ![Tema claro](docs/screenshot-main-light.png) |
+| **Configurações no tema claro** | **Jogos Grátis** |
+| ![Configurações no tema claro](docs/screenshot-settings-light.png) | ![Tela de Jogos Grátis](docs/screenshot-free-games.png) |
 
 ### Notificações remotas
 
@@ -68,8 +69,9 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 
 A tela de **Calendário** é a primeira ao abrir o app e fica no seu próprio grupo da barra lateral, separada dos lembretes:
 
-- **Calendário → Mês**: grade mensal (começando na segunda-feira) com etiquetas de eventos em cada data. Clique em um dia para ver os eventos no painel lateral, dê um clique duplo no dia (ou use **Novo evento neste dia**) para criar um evento naquela data, clique no botão de mês/ano para abrir uma tabela seletora e ir direto a qualquer mês e ano, e use as setas ou **Hoje** para navegar.
-- **Calendário → Calendários**: ative ou remova calendários prontos, importe calendários de uma URL ou arquivo, exporte seus eventos e edite ou exclua qualquer evento em **Meus eventos**.
+- **Calendário → Mês**: grade mensal (começando na segunda-feira) com etiquetas de eventos em cada data. Clique em um dia para ver os eventos no painel lateral, dê um clique duplo no dia (ou use **Novo evento neste dia**) para criar um evento naquela data, clique no botão de mês/ano para abrir uma tabela seletora e ir direto a qualquer mês e ano, e use as setas ou **Hoje** para navegar. Ao mudar o ano, o rótulo do ano desliza e a grade desaparece/pisca brevemente para deixar a transição bem visível.
+- **Calendário → Eventos**: gerencie seus próprios eventos — crie novos e edite ou exclua qualquer evento em **Meus eventos**.
+- **Calendário → Calendários**: ative ou remova calendários prontos e importe ou exporte calendários de uma URL ou arquivo. Seus próprios eventos ficam na aba **Eventos**.
 
 ### Eventos
 
@@ -125,7 +127,7 @@ Formatos aceitos:
 
 ```json
 {
-  "app": "Reminders Check",
+  "app": "Memori",
   "format": 1,
   "kind": "calendar",
   "exported_at": "2026-12-19T18:00:00Z",
@@ -138,7 +140,7 @@ Formatos aceitos:
 
 A tela de **Jogos Grátis** fica no seu próprio grupo da barra lateral (**Jogos Grátis → Ofertas**) e segue a ideia dos bots de jogos grátis do Discord:
 
-- **O que mostra**: jogos grátis ativos, ofertas de acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas, além de uma seção **Em breve** com ofertas que ainda não começaram. Cada cartão mostra a imagem de capa, a loja, o tipo de oferta, o valor original (quando disponível), datas de início/término, a descrição e o botão **Abrir oferta**. O popup de alerta também exibe uma capa larga.
+- **O que mostra**: jogos grátis ativos, ofertas de acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas. As ofertas **Em breve** aparecem primeiro, seguidas de **Ofertas ativas**. Cada cartão mostra a imagem de capa, a loja, o tipo de oferta, o valor original (quando disponível), datas de início/término, a descrição e um botão **Resgatar** que abre a página da loja. O popup de alerta também exibe uma capa larga.
 - **Fontes**: [GamerPower](https://www.gamerpower.com/) (jogos de PC, acesso antecipado e sorteios de chaves) e o feed oficial de promoções gratuitas da **Epic Games Store**. Duplicados são unidos, dando preferência à entrada oficial da Epic, e se uma fonte falhar a outra ainda é exibida. As imagens de capa são carregadas em segundo plano pela URL da oferta, reduzidas para uma miniatura e mantidas apenas na memória.
 - **Alertas**: ative **Alertas de jogos grátis** na tela de Jogos Grátis ou em **Configurações → Jogos grátis**. A primeira verificação bem-sucedida registra as ofertas já ativas sem alertar; depois disso, cada nova oferta ativa alerta uma vez. Ofertas futuras aparecem na lista, mas só alertam quando ficam ativas. Desativar os alertas limpa os popups pendentes; ativar de novo registra as ofertas atuais em silêncio antes de alertar sobre novas.
 - **Canais**: cada nova oferta mostra um popup e um toast dentro do app, envia uma notificação nativa do sistema e, se configurado, uma mensagem remota pelo Telegram/Discord. A janela é trazida para frente quando um alerta chega.
@@ -179,7 +181,7 @@ A mudança é aplicada imediatamente em toda a interface, no menu da bandeja, no
 
 ## Notificações remotas
 
-O Reminders Check pode enviar uma mensagem de alerta sempre que um lembrete dispara (o primeiro aviso e cada repetição) para um ou para os dois canais abaixo. O envio acontece em uma thread em segundo plano, então a interface nunca trava.
+O Memori pode enviar uma mensagem de alerta sempre que um lembrete dispara (o primeiro aviso e cada repetição) para um ou para os dois canais abaixo. O envio acontece em uma thread em segundo plano, então a interface nunca trava.
 
 > **Observação:** as notificações remotas são apenas de alerta (mão única). Marcar o lembrete como conferido continua sendo feito no app ou na notificação do sistema. O WhatsApp e o Signal não têm suporte — veja [WhatsApp](#whatsapp-sem-suporte) e [Signal](#signal-sem-suporte) abaixo e os cartões de explicação dentro do app em **Configurações → Notificações remotas**.
 
@@ -199,7 +201,7 @@ Cada cartão de notificação remota em **Configurações → Notificações rem
    ```
 
 7. Procure por `"chat":{"id":` na resposta — esse número é o **Chat ID**.
-8. No Reminders Check, abra **Configurações → Notificações remotas → Telegram**, ative, cole o **token do bot** e o **Chat ID** e clique em **Enviar teste**.
+8. No Memori, abra **Configurações → Notificações remotas → Telegram**, ative, cole o **token do bot** e o **Chat ID** e clique em **Enviar teste**.
 
 #### Formatos dos Chat IDs
 
@@ -209,23 +211,23 @@ Cada cartão de notificação remota em **Configurações → Notificações rem
 | Grupo comum | Número negativo | `-987654321` |
 | Supergrupo / Canal | Começa com `-100` | `-1001234567890` |
 
-> **Por que não usar um token de bot compartilhado?** O Reminders Check é um app desktop de código aberto, então um token do desenvolvedor embutido no programa poderia ser extraído e usado por qualquer pessoa (spam, limites de taxa, bloqueio do bot). Além disso, o Telegram exige que cada chat inicie o bot antes de receber mensagens, e um bot compartilhado precisaria de um servidor confiável para parear os usuários com segurança. Criar o seu próprio bot mantém as credenciais privadas e funciona sem servidor.
+> **Por que não usar um token de bot compartilhado?** O Memori é um app desktop de código aberto, então um token do desenvolvedor embutido no programa poderia ser extraído e usado por qualquer pessoa (spam, limites de taxa, bloqueio do bot). Além disso, o Telegram exige que cada chat inicie o bot antes de receber mensagens, e um bot compartilhado precisaria de um servidor confiável para parear os usuários com segurança. Criar o seu próprio bot mantém as credenciais privadas e funciona sem servidor.
 
 ### Discord
 
 1. Abra **Server Settings → Integrations → Create Webhook** (em algumas versões, **New Webhook**).
 2. Dê um nome, escolha o canal e clique em **Copy Webhook URL** (parecida com `https://discord.com/api/webhooks/...`).
-3. No Reminders Check, abra **Configurações → Notificações remotas → Discord**, ative, cole a **URL do webhook** e clique em **Enviar teste**.
+3. No Memori, abra **Configurações → Notificações remotas → Discord**, ative, cole a **URL do webhook** e clique em **Enviar teste**.
 
 Somente URLs `https://` hospedadas em domínios do Discord (`discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com`) são aceitas. As mensagens são cortadas para caber no limite de 2000 caracteres do Discord e as menções são desativadas.
 
 ### WhatsApp (sem suporte)
 
-O WhatsApp não oferece uma API gratuita e aberta para contas pessoais. Mensagens automáticas oficiais exigem a **Plataforma WhatsApp Business (Meta)**, com conta comercial verificada e modelos de mensagem pagos. Bibliotecas não oficiais que conectam um número pessoal violam os termos do WhatsApp e podem levar ao banimento do número. Por isso, o Reminders Check não inclui o WhatsApp.
+O WhatsApp não oferece uma API gratuita e aberta para contas pessoais. Mensagens automáticas oficiais exigem a **Plataforma WhatsApp Business (Meta)**, com conta comercial verificada e modelos de mensagem pagos. Bibliotecas não oficiais que conectam um número pessoal violam os termos do WhatsApp e podem levar ao banimento do número. Por isso, o Memori não inclui o WhatsApp.
 
 ### Signal (sem suporte)
 
-O Signal não tem uma API oficial de bots para enviar mensagens automáticas. A única forma de automatizar uma conta do Signal é hospedar por conta própria uma ponte como o `signal-cli`, vinculada a um número de telefone, o que exige um computador ou servidor ligado o tempo todo e manutenção constante. Por isso, o Reminders Check não inclui o Signal.
+O Signal não tem uma API oficial de bots para enviar mensagens automáticas. A única forma de automatizar uma conta do Signal é hospedar por conta própria uma ponte como o `signal-cli`, vinculada a um número de telefone, o que exige um computador ou servidor ligado o tempo todo e manutenção constante. Por isso, o Memori não inclui o Signal.
 
 As duas explicações aparecem dentro das Configurações em inglês, português e espanhol, ao lado dos ícones do WhatsApp e do Signal.
 
@@ -237,13 +239,13 @@ As duas explicações aparecem dentro das Configurações em inglês, português
 
 ## Baixar e executar
 
-Os executáveis de cada versão podem ser baixados na aba **Actions** (artefatos `reminders-check-windows`, `reminders-check-linux` e `reminders-check-macos` gerados pelo workflow de build) ou compilados a partir do código-fonte.
+Os executáveis de cada versão podem ser baixados na aba **Actions** (artefatos `memori-windows`, `memori-linux` e `memori-macos` gerados pelo workflow de build) ou compilados a partir do código-fonte.
 
 ### Windows
 
-Requer Windows 10 ou 11. O executável é `reminders-check.exe` e não precisa de instalação — coloque-o em qualquer pasta e execute. O ícone, os metadados e os recursos do Windows são embutidos no próprio `.exe`.
+Requer Windows 10 ou 11. O executável é `memori.exe` e não precisa de instalação — coloque-o em qualquer pasta e execute. O ícone, os metadados e os recursos do Windows são embutidos no próprio `.exe`.
 
-- As notificações usam o AppUserModelID `Kapie77.RemindersCheck` e o protocolo `reminders-check://`, registrados automaticamente em `HKCU\Software\Classes` na primeira execução (não pede privilégios de administrador).
+- As notificações usam o AppUserModelID `Kapie77.Memori` e o protocolo `reminders-check://` (mantido por compatibilidade com notificações existentes), registrados automaticamente em `HKCU\Software\Classes` na primeira execução (não pede privilégios de administrador).
 - O botão **Conferido** do toast ativa `reminders-check://check/<id>`; o **Abrir** ativa `reminders-check://open`. Se o app estiver fechado, o Windows o inicia e a ação é aplicada assim que ele abre.
 - Se você mover o executável para outra pasta, execute-o uma vez para atualizar o registro do protocolo e o caminho da inicialização automática.
 
@@ -257,7 +259,7 @@ sudo apt-get install -y build-essential pkg-config libx11-dev libxcb1-dev \
   libwayland-dev libxcursor-dev libxrandr-dev libxi-dev \
   libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 cargo build --release
-./target/release/reminders-check
+./target/release/memori
 ```
 
 - A bandeja usa o backend **KSNI (StatusNotifierItem)** — funciona em KDE Plasma, GNOME com extensão de AppIndicator, Xfce, Cinnamon, entre outros. Se não houver bandeja disponível, o app abre com a janela visível normalmente.
@@ -269,7 +271,7 @@ Requer as ferramentas de linha de comando do Xcode (`xcode-select --install`):
 
 ```bash
 cargo build --release
-./target/release/reminders-check
+./target/release/memori
 ```
 
 - O ícone fica na barra de menus; as notificações usam a Central de Notificações via `osascript`; o início automático usa um LaunchAgent.
@@ -282,7 +284,7 @@ Requer Rust 1.92+ com o toolchain MSVC (Visual Studio Build Tools com *Desenvolv
 git clone https://github.com/Kapie77/Reminders-Check.git
 cd Reminders-Check
 cargo build --release
-.\target\release\reminders-check.exe
+.\target\release\memori.exe
 ```
 
 O workflow em `.github/workflows/build.yml` compila e testa automaticamente nas três plataformas a cada push.
@@ -302,13 +304,13 @@ Ativado por padrão em **Configurações → Iniciar com o computador**:
 
 | Sistema | Mecanismo |
 | --- | --- |
-| Windows | Valor `Reminders Check` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` com `--minimized` |
+| Windows | Valor `Memori` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` com `--minimized` (um item `Reminders Check` existente é migrado automaticamente) |
 | Linux | Arquivo `.desktop` em `~/.config/autostart` (XDG Autostart) |
 | macOS | LaunchAgent em `~/Library/LaunchAgents` |
 
 ### Backup e restauração
 
-Em **Exportar backup**, o app sugere um nome como `reminders-check-backup-2026-12-19.json` e grava todos os lembretes **e eventos do calendário** em JSON legível. Em **Importar backup**, escolha o arquivo e como aplicar:
+Em **Exportar backup**, o app sugere um nome como `memori-backup-2026-12-19.json` e grava todos os lembretes **e eventos do calendário** em JSON legível. Em **Importar backup**, escolha o arquivo e como aplicar:
 
 - **Mesclar com os atuais**: adiciona apenas lembretes e eventos do calendário que ainda não existem na sua lista (comparando pelo identificador) e informa quantos são novos.
 - **Substituir todos os lembretes e eventos**: apaga os lembretes e eventos do calendário atuais e usa somente o conteúdo do backup.
@@ -317,7 +319,7 @@ O formato do backup é:
 
 ```json
 {
-  "app": "Reminders Check",
+  "app": "Memori",
   "format": 2,
   "exported_at": "2026-12-19T18:00:00Z",
   "reminders": [ ... ],
@@ -325,7 +327,7 @@ O formato do backup é:
 }
 ```
 
-A importação também aceita backups antigos do formato 1 (somente lembretes), um arquivo de dados do app ou uma lista simples de lembretes. Configurações e credenciais de notificações remotas não fazem parte dos backups.
+A importação também aceita backups antigos do formato 1 (somente lembretes), backups exportados com o nome antigo Reminders Check, um arquivo de dados do app ou uma lista simples de lembretes. Configurações e credenciais de notificações remotas não fazem parte dos backups.
 
 ### Onde ficam os dados
 
@@ -334,6 +336,8 @@ A importação também aceita backups antigos do formato 1 (somente lembretes), 
 | Windows | `%APPDATA%\Kapie77\RemindersCheck\data\reminders.json` |
 | Linux | `~/.local/share/reminderscheck/reminders.json` (ou `$XDG_DATA_HOME/reminderscheck/reminders.json`) |
 | macOS | `~/Library/Application Support/com.Kapie77.RemindersCheck/reminders.json` |
+
+Os nomes das pastas mantêm os identificadores originais `RemindersCheck`/`reminderscheck` para preservar os dados existentes após a renomeação para Memori.
 
 O arquivo é gravado de forma atômica. Se estiver corrompido, ele é preservado como `reminders.corrupted-AAAAMMDD-HHMMSS.json` e o app inicia avisando, sem perder o arquivo original.
 
