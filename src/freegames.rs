@@ -17,6 +17,9 @@ pub const GAMERPOWER_URL: &str = "https://www.gamerpower.com/api/giveaways?platf
 pub const EPIC_URL: &str = "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US";
 
 pub const MAX_FETCH_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_IMAGE_WIDTH: u32 = 640;
+pub const MAX_IMAGE_HEIGHT: u32 = 360;
 pub const MAX_SEEN: usize = 2000;
 pub const MAX_DESCRIPTION_CHARS: usize = 600;
 pub const POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
@@ -39,6 +42,7 @@ pub struct FreeGame {
     pub description: String,
     pub worth: Option<String>,
     pub url: String,
+    pub image_url: Option<String>,
     pub published_at: Option<DateTime<Utc>>,
     pub starts_at: Option<DateTime<Utc>>,
     pub end_at: Option<DateTime<Utc>>,
@@ -132,6 +136,74 @@ fn fetch_url(url: &str) -> Result<String, FetchError> {
     String::from_utf8(buf).map_err(|_| FetchError::InvalidData)
 }
 
+/// Baixa uma imagem de capa (somente http/https, com limite de tamanho).
+pub fn fetch_image(url: &str) -> Result<Vec<u8>, FetchError> {
+    let url = url.trim();
+    if !is_safe_http_url(url) {
+        return Err(FetchError::InvalidData);
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout(Duration::from_secs(20))
+        .user_agent(concat!("RemindersCheck/", env!("CARGO_PKG_VERSION")))
+        .build();
+    let response = agent.get(url).call().map_err(|_| FetchError::Network)?;
+    let status = response.status();
+    if !(200..300).contains(&status) {
+        return Err(FetchError::Network);
+    }
+    if let Some(len) = response
+        .header("Content-Length")
+        .and_then(|v| v.trim().parse::<u64>().ok())
+    {
+        if len as usize > MAX_IMAGE_BYTES {
+            return Err(FetchError::InvalidData);
+        }
+    }
+    let mut buf = Vec::new();
+    response
+        .into_reader()
+        .take((MAX_IMAGE_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|_| FetchError::Network)?;
+    if buf.is_empty() || buf.len() > MAX_IMAGE_BYTES {
+        return Err(FetchError::InvalidData);
+    }
+    Ok(buf)
+}
+
+/// Decodifica uma imagem e reduz para caber em `max_width` x `max_height`,
+/// preservando a proporção (sem aumentar imagens pequenas).
+pub fn decode_thumbnail(bytes: &[u8], max_width: u32, max_height: u32) -> Option<egui::ColorImage> {
+    if max_width == 0 || max_height == 0 {
+        return None;
+    }
+    let image = image::load_from_memory(bytes).ok()?;
+    let (width, height) = (image.width(), image.height());
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let resized = if width > max_width || height > max_height {
+        let scale = (max_width as f64 / width as f64).min(max_height as f64 / height as f64);
+        let new_width = ((width as f64 * scale).round() as u32).clamp(1, max_width);
+        let new_height = ((height as f64 * scale).round() as u32).clamp(1, max_height);
+        image.resize_exact(new_width, new_height, image::imageops::FilterType::Triangle)
+    } else {
+        image
+    };
+    let rgba = resized.to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [rgba.width() as usize, rgba.height() as usize],
+        rgba.as_raw(),
+    ))
+}
+
+/// Baixa e prepara uma miniatura de capa pronta para textura do egui.
+pub fn fetch_thumbnail(url: &str) -> Result<egui::ColorImage, FetchError> {
+    let bytes = fetch_image(url)?;
+    decode_thumbnail(&bytes, MAX_IMAGE_WIDTH, MAX_IMAGE_HEIGHT).ok_or(FetchError::InvalidData)
+}
+
 /// Interpreta a resposta da API do GamerPower.
 pub fn parse_gamerpower(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>, FetchError> {
     let root: Value = serde_json::from_str(json).map_err(|_| FetchError::InvalidData)?;
@@ -177,6 +249,15 @@ pub fn parse_gamerpower(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>,
         let Some(url) = url else {
             continue;
         };
+        let image_url = ["image", "thumbnail"]
+            .iter()
+            .find_map(|key| {
+                item[*key]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|url| is_safe_http_url(url))
+            })
+            .map(str::to_string);
         let description = truncate_chars(
             &clean_multiline(item["description"].as_str().unwrap_or("")),
             MAX_DESCRIPTION_CHARS,
@@ -194,6 +275,7 @@ pub fn parse_gamerpower(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>,
             description,
             worth,
             url: url.to_string(),
+            image_url,
             published_at,
             starts_at: None,
             end_at,
@@ -279,6 +361,7 @@ pub fn parse_epic(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>, Fetch
         }
         let description = truncate_chars(&description, MAX_DESCRIPTION_CHARS);
         let worth = epic_worth(element);
+        let image_url = epic_image(element);
         games.push(FreeGame {
             id: format!("epic:{raw_id}"),
             title,
@@ -288,6 +371,7 @@ pub fn parse_epic(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>, Fetch
             description,
             worth,
             url,
+            image_url,
             published_at: None,
             starts_at: Some(start_at),
             end_at: Some(end_at),
@@ -355,6 +439,37 @@ fn epic_offer_window(
     active.or(upcoming)
 }
 
+fn epic_image(element: &Value) -> Option<String> {
+    let images = element["keyImages"].as_array()?;
+    let safe_url = |entry: &Value| {
+        entry["url"]
+            .as_str()
+            .map(str::trim)
+            .filter(|url| is_safe_http_url(url))
+            .map(str::to_string)
+    };
+    for preferred in [
+        "OfferImageWide",
+        "DieselStoreFrontWide",
+        "Thumbnail",
+        "OfferImageTall",
+        "DieselStoreFrontTall",
+    ] {
+        if let Some(url) = images
+            .iter()
+            .find(|entry| {
+                entry["type"]
+                    .as_str()
+                    .is_some_and(|kind| kind.eq_ignore_ascii_case(preferred))
+            })
+            .and_then(safe_url)
+        {
+            return Some(url);
+        }
+    }
+    images.iter().find_map(safe_url)
+}
+
 fn epic_slug(element: &Value) -> Option<String> {
     let valid = |raw: &str| {
         let slug = raw.trim();
@@ -408,7 +523,7 @@ pub fn merge_games(gamerpower: Vec<FreeGame>, epic: Vec<FreeGame>) -> Vec<FreeGa
     let mut out: Vec<FreeGame> = Vec::new();
     let mut ids: HashSet<String> = HashSet::new();
     let mut title_index: HashMap<String, usize> = HashMap::new();
-    for game in gamerpower.into_iter().chain(epic.into_iter()) {
+    for mut game in gamerpower.into_iter().chain(epic.into_iter()) {
         if game.title.trim().is_empty() || !ids.insert(game.id.clone()) {
             continue;
         }
@@ -418,7 +533,12 @@ pub fn merge_games(gamerpower: Vec<FreeGame>, epic: Vec<FreeGame>) -> Vec<FreeGa
                 let incoming_epic = game.id.starts_with("epic:");
                 let existing_epic = out[idx].id.starts_with("epic:");
                 if incoming_epic && !existing_epic {
+                    if game.image_url.is_none() {
+                        game.image_url = out[idx].image_url.clone();
+                    }
                     out[idx] = game;
+                } else if out[idx].image_url.is_none() {
+                    out[idx].image_url = game.image_url.clone();
                 }
                 continue;
             }
@@ -611,6 +731,7 @@ mod tests {
             description: String::new(),
             worth: None,
             url: "https://example.com/offer".to_string(),
+            image_url: None,
             published_at: None,
             starts_at,
             end_at,
@@ -657,7 +778,9 @@ mod tests {
                 "type": "Game",
                 "platforms": "PC, Steam",
                 "end_date": "2026-12-25 23:59:00",
-                "status": "Active"
+                "status": "Active",
+                "image": "https://cdn.example/cool.jpg",
+                "thumbnail": "https://cdn.example/cool-thumb.jpg"
             },
             {
                 "id": 2,
@@ -669,7 +792,9 @@ mod tests {
                 "type": "Early Access",
                 "platforms": "PC, Steam",
                 "end_date": "N/A",
-                "status": "Active"
+                "status": "Active",
+                "image": "javascript:alert(1)",
+                "thumbnail": "https://cdn.example/beta-thumb.jpg"
             },
             {
                 "id": 3,
@@ -717,6 +842,10 @@ mod tests {
         assert!(!games[0].key_giveaway);
         assert_eq!(games[0].worth.as_deref(), Some("$9.99"));
         assert_eq!(games[0].description, "A cool game.\nSecond line.");
+        assert_eq!(
+            games[0].image_url.as_deref(),
+            Some("https://cdn.example/cool.jpg")
+        );
         assert!(games[0].is_active(now));
         assert_eq!(games[1].id, "gamerpower:2");
         assert_eq!(games[1].kind, FreeGameKind::EarlyAccess);
@@ -724,6 +853,10 @@ mod tests {
         assert_eq!(games[1].worth, None);
         assert_eq!(games[1].end_at, None);
         assert_eq!(games[1].store, "Steam");
+        assert_eq!(
+            games[1].image_url.as_deref(),
+            Some("https://cdn.example/beta-thumb.jpg")
+        );
     }
 
     #[test]
@@ -739,7 +872,11 @@ mod tests {
                     "productSlug": "active-game-slug",
                     "urlSlug": "ignored-url-slug",
                     "price": {"totalPrice": {"fmtPrice": {"originalPrice": "$19.99"}}},
-                    "keyImages": [],
+                    "keyImages": [
+                        {"type": "Thumbnail", "url": "https://cdn.example/active-thumb.jpg"},
+                        {"type": "OfferImageWide", "url": "https://cdn.example/active-wide.jpg"},
+                        {"type": "DieselStoreFrontWide", "url": "https://cdn.example/active-diesel.jpg"}
+                    ],
                     "promotions": {
                         "promotionalOffers": [{"promotionalOffers": [
                             {"startDate": "2026-12-19T10:00:00.000Z", "endDate": "2026-12-26T16:00:00.000Z", "discountSetting": {"discountPercentage": 0}}
@@ -756,7 +893,10 @@ mod tests {
                     "productSlug": "[]",
                     "urlSlug": "mystery-game-5",
                     "price": {"totalPrice": {"fmtPrice": {"originalPrice": "0"}}},
-                    "keyImages": [],
+                    "keyImages": [
+                        {"type": "OfferImageWide", "url": "javascript:alert(1)"},
+                        {"type": "Thumbnail", "url": "https://cdn.example/mystery-thumb.jpg"}
+                    ],
                     "promotions": {
                         "promotionalOffers": [],
                         "upcomingPromotionalOffers": [{"promotionalOffers": [
@@ -795,6 +935,10 @@ mod tests {
             games[0].url,
             "https://store.epicgames.com/en-US/p/active-game-slug"
         );
+        assert_eq!(
+            games[0].image_url.as_deref(),
+            Some("https://cdn.example/active-wide.jpg")
+        );
         assert!(games[0].is_active(now));
         assert!(!games[0].is_upcoming(now));
         assert_eq!(games[1].id, "epic:upcoming-id");
@@ -803,8 +947,27 @@ mod tests {
             games[1].url,
             "https://store.epicgames.com/en-US/p/mystery-game-5"
         );
+        assert_eq!(
+            games[1].image_url.as_deref(),
+            Some("https://cdn.example/mystery-thumb.jpg")
+        );
         assert!(!games[1].is_active(now));
         assert!(games[1].is_upcoming(now));
+    }
+
+    #[test]
+    fn epic_image_falls_back_to_first_safe_url() {
+        let element = serde_json::json!({
+            "keyImages": [
+                {"type": "OfferImageWide", "url": "javascript:alert(1)"},
+                {"type": "Custom", "url": "https://cdn.example/fallback.jpg"}
+            ]
+        });
+        assert_eq!(
+            epic_image(&element).as_deref(),
+            Some("https://cdn.example/fallback.jpg")
+        );
+        assert_eq!(epic_image(&serde_json::json!({})), None);
     }
 
     #[test]
@@ -814,6 +977,7 @@ mod tests {
             id: "gamerpower:3899".to_string(),
             title: "1000xRESIST (Epic Games) Giveaway".to_string(),
             store: "Epic Games",
+            image_url: Some("https://cdn.example/gamerpower.jpg".to_string()),
             ..game(
                 "gamerpower:3899",
                 "x",
@@ -836,6 +1000,37 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].id, "epic:abc");
         assert_eq!(merged[0].title, "1000xRESIST");
+        assert_eq!(
+            merged[0].image_url.as_deref(),
+            Some("https://cdn.example/gamerpower.jpg")
+        );
+    }
+
+    #[test]
+    fn image_fetch_rejects_unsafe_urls_and_thumbnail_decode_resizes() {
+        assert_eq!(
+            fetch_image("file:///etc/passwd"),
+            Err(FetchError::InvalidData)
+        );
+        assert_eq!(fetch_image(""), Err(FetchError::InvalidData));
+
+        let encode = |width: u32, height: u32| {
+            let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+                width,
+                height,
+                image::Rgba([20, 40, 60, 255]),
+            ));
+            let mut cursor = std::io::Cursor::new(Vec::new());
+            image
+                .write_to(&mut cursor, image::ImageFormat::Png)
+                .unwrap();
+            cursor.into_inner()
+        };
+        let large = decode_thumbnail(&encode(800, 400), 640, 360).unwrap();
+        assert_eq!(large.resolution(), [640, 320]);
+        let small = decode_thumbnail(&encode(320, 180), 640, 360).unwrap();
+        assert_eq!(small.resolution(), [320, 180]);
+        assert!(decode_thumbnail(b"not an image", 640, 360).is_none());
     }
 
     #[test]

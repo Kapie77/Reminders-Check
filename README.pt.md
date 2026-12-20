@@ -17,7 +17,7 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 - **Calendário anual (tela inicial)**: grade mensal totalmente separada dos lembretes. Os eventos se repetem todo ano no mês e dia deles, no horário programado, e abrem um popup com título, descrição e imagem opcional. Eventos baseados na Páscoa acompanham a data móvel automaticamente, e 29 de fevereiro cai em 28 de fevereiro em anos não bissextos.
 - **Calendários prontos**: ative com um clique o **Calendário Ocidental** (Ano Novo, Dia de São Valentim, Páscoa, Halloween e Natal) ou os **Feriados do Brasil** (feriados nacionais, incluindo Páscoa e Natal). Cada um traz títulos, descrições e ilustrações no idioma escolhido; ao ativar um segundo pacote, feriados que já estão no seu calendário são ignorados.
 - **Importar e exportar calendários**: importe eventos de um arquivo local **JSON** ou **ICS** ou de uma **URL** da internet, escolhendo mesclar apenas os novos ou substituir todos os eventos. Exporte todos os seus eventos em um arquivo JSON de calendário.
-- **Alertas de jogos grátis (opcional)**: ative **Alertas de jogos grátis** para saber de jogos grátis, acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas. As ofertas são verificadas a cada 15 minutos em segundo plano (e podem ser atualizadas manualmente), aparecem na tela de **Jogos Grátis** com seções de ofertas ativas e futuras, e cada nova oferta ativa alerta uma vez pelo popup do app, notificação nativa e pelos canais remotos ativados (Telegram/Discord). A primeira verificação após ativar registra as ofertas atuais em silêncio, para você não ser inundado com ofertas antigas.
+- **Alertas de jogos grátis (opcional)**: ative **Alertas de jogos grátis** para saber de jogos grátis, acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas. As ofertas são verificadas a cada 15 minutos em segundo plano (e podem ser atualizadas manualmente), aparecem na tela de **Jogos Grátis** com imagens de capa e seções de ofertas ativas e futuras, e cada nova oferta ativa alerta uma vez pelo popup do app, notificação nativa e pelos canais remotos ativados (Telegram/Discord). A primeira verificação após ativar registra as ofertas atuais em silêncio, para você não ser inundado com ofertas antigas.
 - **Ícones dos canais e explicações claras**: os cartões do Telegram e do Discord mostram seus ícones, e as Configurações explicam em inglês, português e espanhol por que o **WhatsApp** e o **Signal** não têm suporte.
 - **Lembretes recorrentes** com intervalo em dias, semanas, meses ou anos.
 - **Conferido reinicia o ciclo** a partir do momento do clique e mostra quando será o próximo aviso.
@@ -31,7 +31,7 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 - **Instância única**: abrir o executável de novo traz a janela da instância que já está rodando; nunca ficam duas bandejas abertas.
 - **Backup em JSON**: exporte e importe seus lembretes **e eventos do calendário** para levar para outro computador ou recuperar depois de formatar. Na importação, escolha **mesclar** (adiciona só os itens novos, sem duplicar) ou **substituir**.
 - **Organização**: grupos recolhíveis **Calendário**, **Lembretes** e **Jogos Grátis** na barra lateral; busca, filtros *Todos / Vencidos / Ativos / Pausados*, pausar e retomar, editar, excluir com confirmação, link clicável, barra de progresso do ciclo e contagem regressiva.
-- **Dados locais**: tudo fica salvo no seu computador. O único tráfego de saída é para o Telegram/Discord (somente se você ativar esses canais), para URLs de calendário que você pedir para importar e para os feeds de jogos grátis (GamerPower e Epic Games Store) quando a tela de Jogos Grátis é verificada ou os alertas de Jogos Grátis estão ativados.
+- **Dados locais**: tudo fica salvo no seu computador. O único tráfego de saída é para o Telegram/Discord (somente se você ativar esses canais), para URLs de calendário que você pedir para importar e para os feeds de jogos grátis e CDNs de imagens das lojas (GamerPower, Epic Games Store e os servidores das capas) quando a tela de Jogos Grátis é verificada ou os alertas de Jogos Grátis estão ativados.
 
 ## Capturas de tela
 
@@ -137,12 +137,12 @@ Formatos aceitos:
 
 A tela de **Jogos Grátis** fica no seu próprio grupo da barra lateral (**Jogos Grátis → Ofertas**) e segue a ideia dos bots de jogos grátis do Discord:
 
-- **O que mostra**: jogos grátis ativos, ofertas de acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas, além de uma seção **Em breve** com ofertas que ainda não começaram. Cada cartão mostra a loja, o tipo de oferta, o valor original (quando disponível), datas de início/término, a descrição e o botão **Abrir oferta**.
-- **Fontes**: [GamerPower](https://www.gamerpower.com/) (jogos de PC, acesso antecipado e sorteios de chaves) e o feed oficial de promoções gratuitas da **Epic Games Store**. Duplicados são unidos, dando preferência à entrada oficial da Epic, e se uma fonte falhar a outra ainda é exibida.
+- **O que mostra**: jogos grátis ativos, ofertas de acesso antecipado e sorteios de chaves da **Epic Games**, **Steam**, **GOG** e outras lojas, além de uma seção **Em breve** com ofertas que ainda não começaram. Cada cartão mostra a imagem de capa, a loja, o tipo de oferta, o valor original (quando disponível), datas de início/término, a descrição e o botão **Abrir oferta**. O popup de alerta também exibe uma capa larga.
+- **Fontes**: [GamerPower](https://www.gamerpower.com/) (jogos de PC, acesso antecipado e sorteios de chaves) e o feed oficial de promoções gratuitas da **Epic Games Store**. Duplicados são unidos, dando preferência à entrada oficial da Epic, e se uma fonte falhar a outra ainda é exibida. As imagens de capa são carregadas em segundo plano pela URL da oferta, reduzidas para uma miniatura e mantidas apenas na memória.
 - **Alertas**: ative **Alertas de jogos grátis** na tela de Jogos Grátis ou em **Configurações → Jogos grátis**. A primeira verificação bem-sucedida registra as ofertas já ativas sem alertar; depois disso, cada nova oferta ativa alerta uma vez. Ofertas futuras aparecem na lista, mas só alertam quando ficam ativas. Desativar os alertas limpa os popups pendentes; ativar de novo registra as ofertas atuais em silêncio antes de alertar sobre novas.
 - **Canais**: cada nova oferta mostra um popup e um toast dentro do app, envia uma notificação nativa do sistema e, se configurado, uma mensagem remota pelo Telegram/Discord. A janela é trazida para frente quando um alerta chega.
 - **Verificações automáticas**: com os alertas ativos, as ofertas são verificadas a cada 15 minutos (inclusive com o app na bandeja) e podem ser atualizadas manualmente em **Atualizar**. Abrir a tela também carrega as ofertas mesmo com os alertas desligados.
-- **Estado local**: o estado de ativação, a marca de linha de base e a lista de ofertas já vistas (até 2000 ids) ficam em `reminders.json`; configurações não entram nos backups exportados.
+- **Estado local**: o estado de ativação, a marca de linha de base e a lista de ofertas já vistas (até 2000 ids) ficam em `reminders.json`; configurações não entram nos backups exportados. As imagens de capa ficam em cache apenas na memória e não são gravadas em disco nem nos backups.
 
 ## Como funciona
 
@@ -344,7 +344,7 @@ src/
   app.rs       interface egui, tela do calendário, lógica de avisos, modais, backup, configurações
   model.rs     modelo de dados (lembrete, intervalo, ciclo, eventos do calendário, configurações)
   calendar.rs  calendário anual: pacotes prontos, imagens, importação JSON/ICS/URL, exportação
-  freegames.rs jogos grátis: feeds GamerPower e Epic Games Store, filtragem, deduplicação, alertas
+  freegames.rs jogos grátis: feeds GamerPower e Epic Games Store, capas, filtragem, deduplicação, alertas
   storage.rs   persistência local, exportação e importação de backups
   i18n.rs      traduções (English, Português do Brasil, Español)
   remote.rs    envio de notificações para Telegram e Discord
@@ -368,7 +368,7 @@ build.rs       ícone e metadados do executável no Windows
 cargo test
 ```
 
-Os testes cobrem o cálculo de ciclos e meses (inclusive fim de mês), repetição de avisos até o limite, reset do ciclo ao conferir, serialização dos dados, gravação/leitura em disco, backup corrompido, exportação/importação (incluindo eventos do calendário), o protocolo de ativação, a internacionalização (datas, plurais, frases), os padrões das configurações, os envios/erros de Telegram e Discord (contra um servidor HTTP simulado local), o calendário (datas da Páscoa, anos bissextos, disparo anual, calendários prontos e remoção de duplicados, leitura de JSON/ICS, exportação/importação de calendário e imagens em data URL) e os jogos grátis (leitura do GamerPower e da Epic Games Store, filtragem, junção e remoção de duplicados, comportamento de linha de base/alerta único, limpeza da lista de vistos e validação de URLs).
+Os testes cobrem o cálculo de ciclos e meses (inclusive fim de mês), repetição de avisos até o limite, reset do ciclo ao conferir, serialização dos dados, gravação/leitura em disco, backup corrompido, exportação/importação (incluindo eventos do calendário), o protocolo de ativação, a internacionalização (datas, plurais, frases), os padrões das configurações, os envios/erros de Telegram e Discord (contra um servidor HTTP simulado local), o calendário (datas da Páscoa, anos bissextos, disparo anual, calendários prontos e remoção de duplicados, leitura de JSON/ICS, exportação/importação de calendário e imagens em data URL) e os jogos grátis (leitura do GamerPower e da Epic Games Store, filtragem, junção e remoção de duplicados, extração e preferência de imagens de capa, decodificação de miniaturas, comportamento de linha de base/alerta único, limpeza da lista de vistos e validação de URLs).
 
 ## Licença
 

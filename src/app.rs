@@ -3,7 +3,7 @@
 //
 // Reminders Check - interface, lógica de execução e integração com o sistema.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,6 +36,11 @@ use crate::widgets::{self, ButtonKind};
 use crate::{DISCORD_PNG, ICON_PNG, SIGNAL_PNG, TELEGRAM_PNG, WHATSAPP_PNG};
 
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
+
+const GAME_IMAGE_WORKERS: usize = 4;
+const GAME_CARD_IMAGE_W: f32 = 168.0;
+const GAME_CARD_IMAGE_H: f32 = 94.0;
+const GAME_POPUP_IMAGE_H: f32 = 210.0;
 
 // ---------------------------------------------------------------------------
 // Tipos auxiliares da interface
@@ -146,6 +151,18 @@ enum CalendarFetchResult {
 enum FreeGamesFetchResult {
     Done(Vec<FreeGame>),
     Failed,
+}
+
+enum GameImageResult {
+    Done {
+        id: String,
+        url: String,
+        image: egui::ColorImage,
+    },
+    Failed {
+        id: String,
+        url: String,
+    },
 }
 
 static EDITOR_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -331,6 +348,13 @@ pub struct RemindersApp {
     free_games_tx: Sender<FreeGamesFetchResult>,
     free_games_rx: Receiver<FreeGamesFetchResult>,
     free_games_popups: VecDeque<FreeGame>,
+    game_images: HashMap<String, (String, TextureHandle)>,
+    game_image_pending: HashMap<String, String>,
+    game_image_failed: HashSet<String>,
+    game_image_queue: VecDeque<(String, String)>,
+    game_image_in_flight: usize,
+    game_image_tx: Sender<GameImageResult>,
+    game_image_rx: Receiver<GameImageResult>,
     builtin_packs: Vec<CalendarPack>,
     image_textures: HashMap<u64, TextureHandle>,
     channel_icons: ChannelIcons,
@@ -408,6 +432,7 @@ impl RemindersApp {
         let (remote_tx, remote_rx) = channel::<RemoteEvent>();
         let (calendar_tx, calendar_rx) = channel::<CalendarFetchResult>();
         let (free_games_tx, free_games_rx) = channel::<FreeGamesFetchResult>();
+        let (game_image_tx, game_image_rx) = channel::<GameImageResult>();
         let icon_texture = load_icon_texture(ctx);
         let channel_icons = ChannelIcons {
             telegram: load_texture_from_bytes(ctx, "channel-telegram", TELEGRAM_PNG),
@@ -458,6 +483,13 @@ impl RemindersApp {
             free_games_tx,
             free_games_rx,
             free_games_popups: VecDeque::new(),
+            game_images: HashMap::new(),
+            game_image_pending: HashMap::new(),
+            game_image_failed: HashSet::new(),
+            game_image_queue: VecDeque::new(),
+            game_image_in_flight: 0,
+            game_image_tx,
+            game_image_rx,
             builtin_packs,
             image_textures: HashMap::new(),
             channel_icons,
@@ -968,6 +1000,8 @@ impl RemindersApp {
                     self.free_games = games;
                     self.free_games_error = false;
                     self.free_games_last_checked = Some(now);
+                    self.prune_game_images();
+                    self.queue_game_images(ctx);
                     if self.store.settings.free_games.enabled {
                         let batch = freegames::collect_alerts(
                             &mut self.store.settings.free_games,
@@ -991,6 +1025,156 @@ impl RemindersApp {
                 }
             }
         }
+    }
+
+    fn queue_game_images(&mut self, ctx: &Context) {
+        let requests: Vec<(String, String)> = self
+            .free_games
+            .iter()
+            .filter_map(|game| {
+                game.image_url
+                    .as_ref()
+                    .map(|url| (game.id.clone(), url.clone()))
+            })
+            .collect();
+        for (id, url) in requests {
+            self.request_game_image(ctx, &id, &url);
+        }
+    }
+
+    fn request_game_image(&mut self, ctx: &Context, id: &str, url: &str) {
+        if !freegames::is_safe_http_url(url)
+            || self
+                .game_images
+                .get(id)
+                .is_some_and(|(cached, _)| cached == url)
+            || self.game_image_failed.contains(url)
+            || self
+                .game_image_pending
+                .get(id)
+                .is_some_and(|pending| pending == url)
+        {
+            return;
+        }
+        self.game_image_pending
+            .insert(id.to_string(), url.to_string());
+        self.game_image_queue
+            .push_back((id.to_string(), url.to_string()));
+        self.pump_game_image_queue(ctx);
+    }
+
+    fn pump_game_image_queue(&mut self, ctx: &Context) {
+        while self.game_image_in_flight < GAME_IMAGE_WORKERS {
+            let Some((id, url)) = self.game_image_queue.pop_front() else {
+                break;
+            };
+            if self.game_image_pending.get(&id) != Some(&url)
+                || self.game_image_failed.contains(&url)
+                || self
+                    .game_images
+                    .get(&id)
+                    .is_some_and(|(cached, _)| cached == &url)
+            {
+                if self.game_image_pending.get(&id) == Some(&url) {
+                    self.game_image_pending.remove(&id);
+                }
+                continue;
+            }
+            let tx = self.game_image_tx.clone();
+            let repaint_ctx = ctx.clone();
+            self.game_image_in_flight += 1;
+            let worker_id = id.clone();
+            let worker_url = url.clone();
+            let spawned = std::thread::Builder::new()
+                .name("reminders-free-games-image".to_string())
+                .spawn(move || {
+                    let result = match freegames::fetch_thumbnail(&worker_url) {
+                        Ok(image) => GameImageResult::Done {
+                            id: worker_id,
+                            url: worker_url,
+                            image,
+                        },
+                        Err(_) => GameImageResult::Failed {
+                            id: worker_id,
+                            url: worker_url,
+                        },
+                    };
+                    let _ = tx.send(result);
+                    repaint_ctx.request_repaint();
+                });
+            if spawned.is_err() {
+                self.game_image_in_flight = self.game_image_in_flight.saturating_sub(1);
+                self.game_image_pending.remove(&id);
+                self.game_image_failed.insert(url);
+            }
+        }
+    }
+
+    fn process_game_images(&mut self, ctx: &Context) {
+        while let Ok(result) = self.game_image_rx.try_recv() {
+            self.game_image_in_flight = self.game_image_in_flight.saturating_sub(1);
+            match result {
+                GameImageResult::Done { id, url, image } => {
+                    let is_current = self.game_image_pending.get(&id) == Some(&url);
+                    if is_current {
+                        self.game_image_pending.remove(&id);
+                    }
+                    let still_listed = self.free_games.iter().any(|game| {
+                        game.id == id && game.image_url.as_deref() == Some(url.as_str())
+                    });
+                    if is_current && still_listed {
+                        let texture = ctx.load_texture(
+                            format!("free-game-{id}"),
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        self.game_image_failed.remove(&url);
+                        self.game_images.insert(id, (url, texture));
+                    }
+                }
+                GameImageResult::Failed { id, url } => {
+                    if self.game_image_pending.get(&id) == Some(&url) {
+                        self.game_image_pending.remove(&id);
+                        let still_listed = self.free_games.iter().any(|game| {
+                            game.id == id && game.image_url.as_deref() == Some(url.as_str())
+                        });
+                        if still_listed {
+                            self.game_image_failed.insert(url);
+                        }
+                    }
+                }
+            }
+        }
+        self.pump_game_image_queue(ctx);
+    }
+
+    fn prune_game_images(&mut self) {
+        let current: HashMap<String, String> = self
+            .free_games
+            .iter()
+            .filter_map(|game| {
+                game.image_url
+                    .as_ref()
+                    .map(|url| (game.id.clone(), url.clone()))
+            })
+            .collect();
+        self.game_images.retain(|id, value| {
+            current
+                .get(id)
+                .is_some_and(|url| url.as_str() == value.0.as_str())
+        });
+        self.game_image_pending.retain(|id, url| {
+            current
+                .get(id)
+                .is_some_and(|current_url| current_url.as_str() == url.as_str())
+        });
+        self.game_image_queue.retain(|entry| {
+            current
+                .get(&entry.0)
+                .is_some_and(|current_url| current_url.as_str() == entry.1.as_str())
+        });
+        self.game_image_failed
+            .retain(|url| current.values().any(|current_url| current_url == url));
     }
 
     fn dispatch_free_game_alerts(&mut self, ctx: &Context, alerts: Vec<FreeGame>) {
@@ -1642,6 +1826,7 @@ impl eframe::App for RemindersApp {
         self.process_remote_events();
         self.process_calendar_fetch();
         self.process_free_games(ctx, self.now);
+        self.process_game_images(ctx);
 
         // Fechar a janela: esconde na bandeja ou encerra de verdade.
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -2860,6 +3045,12 @@ impl RemindersApp {
         if !self.free_games_fetching && self.free_games_last_attempt.is_none() {
             self.start_free_games_fetch(ctx, false);
         }
+        self.queue_game_images(ctx);
+        let textures: HashMap<String, TextureHandle> = self
+            .game_images
+            .iter()
+            .map(|(id, (_, texture))| (id.clone(), texture.clone()))
+            .collect();
         let tr = self.tr();
         let now = self.now;
         let alerts_enabled = self.store.settings.free_games.enabled;
@@ -3066,7 +3257,7 @@ impl RemindersApp {
                         });
                         ui.add_space(4.0);
                         for game in &active {
-                            if free_game_card_ui(ui, game, tr, false) {
+                            if free_game_card_ui(ui, game, tr, false, textures.get(&game.id)) {
                                 open_url = Some(game.url.clone());
                             }
                             ui.add_space(10.0);
@@ -3079,7 +3270,7 @@ impl RemindersApp {
                         widgets::section_label(ui, tr.free_games_upcoming_section);
                         ui.add_space(4.0);
                         for game in &upcoming {
-                            if free_game_card_ui(ui, game, tr, true) {
+                            if free_game_card_ui(ui, game, tr, true, textures.get(&game.id)) {
                                 open_url = Some(game.url.clone());
                             }
                             ui.add_space(10.0);
@@ -4607,6 +4798,13 @@ impl RemindersApp {
         let Some(game) = self.free_games_popups.front().cloned() else {
             return;
         };
+        if let Some(url) = game.image_url.as_deref() {
+            self.request_game_image(ctx, &game.id, url);
+        }
+        let cover = self
+            .game_images
+            .get(&game.id)
+            .map(|(_, texture)| texture.clone());
         let tr = self.tr();
         let ends = game.end_at.map(|end| tr.format_local_full(end));
         let more = self.free_games_popups.len().saturating_sub(1);
@@ -4618,6 +4816,15 @@ impl RemindersApp {
             .backdrop_color(theme::p().backdrop)
             .show(ctx, |ui| {
                 ui.set_width(480.0);
+                if game.image_url.is_some() {
+                    free_game_cover_ui(
+                        ui,
+                        cover.as_ref(),
+                        Vec2::new(ui.available_width(), GAME_POPUP_IMAGE_H),
+                        12,
+                    );
+                    ui.add_space(14.0);
+                }
                 widgets::chip(
                     ui,
                     &format!("🎁  {}", tr.free_games_popup_badge),
@@ -5327,7 +5534,13 @@ fn free_game_kind_label(tr: &Tr, game: &FreeGame) -> &'static str {
     }
 }
 
-fn free_game_card_ui(ui: &mut Ui, game: &FreeGame, tr: &Tr, upcoming: bool) -> bool {
+fn free_game_card_ui(
+    ui: &mut Ui,
+    game: &FreeGame,
+    tr: &Tr,
+    upcoming: bool,
+    cover: Option<&TextureHandle>,
+) -> bool {
     let mut open_clicked = false;
     egui::Frame::new()
         .fill(theme::p().surface)
@@ -5335,118 +5548,131 @@ fn free_game_card_ui(ui: &mut Ui, game: &FreeGame, tr: &Tr, upcoming: bool) -> b
         .inner_margin(Margin::symmetric(16, 14))
         .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                widgets::chip(
+                free_game_cover_ui(
                     ui,
-                    &format!("🎮  {}", game.store),
-                    theme::p().muted,
-                    theme::p().surface_2,
-                    Some(theme::p().border),
+                    cover,
+                    Vec2::new(GAME_CARD_IMAGE_W, GAME_CARD_IMAGE_H),
+                    10,
                 );
-                widgets::chip(
-                    ui,
-                    &format!("🆓  {}", tr.free_games_free_label),
-                    theme::p().success_bright,
-                    theme::p().surface_2,
-                    Some(theme::alpha(theme::p().success, 120)),
-                );
-                let kind_label = free_game_kind_label(tr, game);
-                if game.key_giveaway {
-                    widgets::chip(
-                        ui,
-                        &format!("🎯  {kind_label}"),
-                        theme::p().accent_hover,
-                        theme::accent_soft(),
-                        Some(theme::alpha(theme::p().accent, 80)),
+                ui.add_space(14.0);
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        widgets::chip(
+                            ui,
+                            &format!("🎮  {}", game.store),
+                            theme::p().muted,
+                            theme::p().surface_2,
+                            Some(theme::p().border),
+                        );
+                        widgets::chip(
+                            ui,
+                            &format!("🆓  {}", tr.free_games_free_label),
+                            theme::p().success_bright,
+                            theme::p().surface_2,
+                            Some(theme::alpha(theme::p().success, 120)),
+                        );
+                        let kind_label = free_game_kind_label(tr, game);
+                        if game.key_giveaway {
+                            widgets::chip(
+                                ui,
+                                &format!("🎯  {kind_label}"),
+                                theme::p().accent_hover,
+                                theme::accent_soft(),
+                                Some(theme::alpha(theme::p().accent, 80)),
+                            );
+                        } else if game.kind == FreeGameKind::EarlyAccess {
+                            widgets::chip(
+                                ui,
+                                &format!("✨  {kind_label}"),
+                                theme::p().accent_hover,
+                                theme::accent_soft(),
+                                Some(theme::alpha(theme::p().accent, 80)),
+                            );
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if widgets::button_sized(
+                                ui,
+                                &format!("🔗  {}", tr.free_games_open_offer),
+                                ButtonKind::Primary,
+                                34.0,
+                                12.5,
+                            )
+                            .clicked()
+                            {
+                                open_clicked = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.add(
+                        Label::new(
+                            RichText::new(&game.title)
+                                .font(theme::semibold(16.0))
+                                .color(theme::p().text),
+                        )
+                        .wrap(),
                     );
-                } else if game.kind == FreeGameKind::EarlyAccess {
-                    widgets::chip(
-                        ui,
-                        &format!("✨  {kind_label}"),
-                        theme::p().accent_hover,
-                        theme::accent_soft(),
-                        Some(theme::alpha(theme::p().accent, 80)),
-                    );
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::button_sized(
-                        ui,
-                        &format!("🔗  {}", tr.free_games_open_offer),
-                        ButtonKind::Primary,
-                        34.0,
-                        12.5,
-                    )
-                    .clicked()
-                    {
-                        open_clicked = true;
+                    if !game.description.is_empty() {
+                        ui.add_space(2.0);
+                        ui.add(
+                            Label::new(
+                                RichText::new(truncate_chars(&game.description, 220))
+                                    .font(theme::regular(12.5))
+                                    .color(theme::p().muted),
+                            )
+                            .wrap(),
+                        );
                     }
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(worth) = &game.worth {
+                            widgets::chip(
+                                ui,
+                                &format!("💰  {worth}"),
+                                theme::p().muted,
+                                theme::p().surface_2,
+                                Some(theme::p().border),
+                            );
+                        }
+                        if let Some(start) = game.starts_at.filter(|_| upcoming) {
+                            widgets::chip(
+                                ui,
+                                &format!(
+                                    "📌  {} {}",
+                                    tr.free_games_starts_label,
+                                    tr.format_local_full(start)
+                                ),
+                                theme::p().accent_hover,
+                                theme::p().surface_2,
+                                Some(theme::p().border),
+                            );
+                        }
+                        if let Some(end) = game.end_at {
+                            widgets::chip(
+                                ui,
+                                &format!(
+                                    "📌  {} {}",
+                                    tr.free_games_ends_label,
+                                    tr.format_local_full(end)
+                                ),
+                                theme::p().accent_hover,
+                                theme::p().surface_2,
+                                Some(theme::p().border),
+                            );
+                        } else if !upcoming {
+                            widgets::chip(
+                                ui,
+                                &format!("📌  {}", tr.free_games_no_end),
+                                theme::p().muted,
+                                theme::p().surface_2,
+                                Some(theme::p().border),
+                            );
+                        }
+                    });
                 });
-            });
-            ui.add_space(8.0);
-            ui.add(
-                Label::new(
-                    RichText::new(&game.title)
-                        .font(theme::semibold(16.0))
-                        .color(theme::p().text),
-                )
-                .wrap(),
-            );
-            if !game.description.is_empty() {
-                ui.add_space(3.0);
-                ui.add(
-                    Label::new(
-                        RichText::new(&game.description)
-                            .font(theme::regular(12.5))
-                            .color(theme::p().muted),
-                    )
-                    .wrap(),
-                );
-            }
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if let Some(worth) = &game.worth {
-                    widgets::chip(
-                        ui,
-                        &format!("💰  {worth}"),
-                        theme::p().muted,
-                        theme::p().surface_2,
-                        Some(theme::p().border),
-                    );
-                }
-                if let Some(start) = game.starts_at.filter(|_| upcoming) {
-                    widgets::chip(
-                        ui,
-                        &format!(
-                            "📌  {} {}",
-                            tr.free_games_starts_label,
-                            tr.format_local_full(start)
-                        ),
-                        theme::p().accent_hover,
-                        theme::p().surface_2,
-                        Some(theme::p().border),
-                    );
-                }
-                if let Some(end) = game.end_at {
-                    widgets::chip(
-                        ui,
-                        &format!(
-                            "📌  {} {}",
-                            tr.free_games_ends_label,
-                            tr.format_local_full(end)
-                        ),
-                        theme::p().accent_hover,
-                        theme::p().surface_2,
-                        Some(theme::p().border),
-                    );
-                } else if !upcoming {
-                    widgets::chip(
-                        ui,
-                        &format!("📌  {}", tr.free_games_no_end),
-                        theme::p().muted,
-                        theme::p().surface_2,
-                        Some(theme::p().border),
-                    );
-                }
             });
         });
     open_clicked
@@ -5743,6 +5969,65 @@ fn draw_icon(ui: &mut Ui, texture: &TextureHandle, size: f32) -> egui::Response 
         Color32::WHITE,
     );
     response
+}
+
+/// Desenha uma capa de jogo com corte "cover" e cantos arredondados.
+/// Sem textura, mostra um espaço reservado com o ícone de controle.
+fn free_game_cover_ui(
+    ui: &mut Ui,
+    texture: Option<&TextureHandle>,
+    size: Vec2,
+    radius: u8,
+) -> egui::Response {
+    if let Some(texture) = texture {
+        let tex_size = texture.resolution_vec2();
+        let uv = if tex_size.x > 0.0 && tex_size.y > 0.0 {
+            let scale = (size.x / tex_size.x).max(size.y / tex_size.y);
+            let uv_w = (size.x / (tex_size.x * scale)).min(1.0);
+            let uv_h = (size.y / (tex_size.y * scale)).min(1.0);
+            let half_w = uv_w * 0.5;
+            let half_h = uv_h * 0.5;
+            Rect::from_min_max(
+                pos2(0.5 - half_w, 0.5 - half_h),
+                pos2(0.5 + half_w, 0.5 + half_h),
+            )
+        } else {
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
+        };
+        let response = ui.add(
+            egui::Image::from_texture((texture.id(), size))
+                .fit_to_exact_size(size)
+                .maintain_aspect_ratio(false)
+                .uv(uv)
+                .corner_radius(theme::rounded(radius))
+                .bg_fill(theme::p().surface_2),
+        );
+        ui.painter().rect_stroke(
+            response.rect,
+            theme::rounded(radius),
+            Stroke::new(1.0, theme::p().border),
+            egui::StrokeKind::Inside,
+        );
+        response
+    } else {
+        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+        let painter = ui.painter();
+        painter.rect_filled(rect, theme::rounded(radius), theme::p().surface_2);
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            "🎮",
+            theme::bold((size.y * 0.30).max(16.0)),
+            theme::p().faint,
+        );
+        painter.rect_stroke(
+            rect,
+            theme::rounded(radius),
+            Stroke::new(1.0, theme::p().border),
+            egui::StrokeKind::Inside,
+        );
+        response
+    }
 }
 
 /// Desenha uma imagem preenchendo o retângulo (corte proporcional "cover").

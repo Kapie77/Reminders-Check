@@ -17,7 +17,7 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 - **Annual calendar (default screen)**: a month grid completely separate from reminders. Events repeat every year on their month and day at the scheduled time and open a popup with title, description and optional image. Easter-based events follow the movable date automatically, and February 29 falls back to February 28 in non-leap years.
 - **Ready-made calendars**: activate **Western Calendar** (New Year, Valentine's Day, Easter, Halloween and Christmas) or **Brazil Holidays** (Brazilian national holidays, including Easter and Christmas) with one click. Each comes with localized titles, descriptions and illustrations; activating a second pack skips holidays that are already in your calendar.
 - **Import and export calendars**: import events from a local **JSON** or **ICS** file or from an internet **URL**, choosing to merge new events or replace all events. Export all your events as a JSON calendar file.
-- **Free Games alerts (optional)**: turn on **Free game alerts** to hear about free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores. Offers are checked every 15 minutes in the background (and can be refreshed manually), listed in the **Free Games** screen with active and upcoming sections, and each new active offer alerts once through the in-app popup, native notification and any enabled remote channels (Telegram/Discord). The first check after enabling records current offers silently, so you are not flooded with old offers.
+- **Free Games alerts (optional)**: turn on **Free game alerts** to hear about free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores. Offers are checked every 15 minutes in the background (and can be refreshed manually), listed in the **Free Games** screen with cover images and active and upcoming sections, and each new active offer alerts once through the in-app popup, native notification and any enabled remote channels (Telegram/Discord). The first check after enabling records current offers silently, so you are not flooded with old offers.
 - **Channel icons and clear explanations**: Telegram and Discord cards show their icons, and Settings explains in English, Portuguese and Spanish why **WhatsApp** and **Signal** are not supported.
 - **Recurring reminders** with intervals in days, weeks, months or years.
 - **Done restarts the cycle** from the moment you click it and shows when the next alert will be.
@@ -31,7 +31,7 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 - **Single instance**: opening the executable again brings the window of the instance that is already running to the front; there are never two tray icons.
 - **JSON backup**: export and import your reminders **and calendar events** to move them to another computer or recover them after formatting. When importing, choose **merge** (adds only new items, without duplicates) or **replace**.
 - **Organization**: collapsible **Calendar**, **Reminders** and **Free Games** sidebar groups; search, *All / Overdue / Active / Paused* filters, pause and resume, edit, delete with confirmation, clickable link, cycle progress bar and countdown.
-- **Local data**: everything is stored on your computer. The only outbound traffic is to Telegram/Discord (only if you enable those channels), to calendar URLs you explicitly ask to import, and to the free game feeds (GamerPower and the Epic Games Store) when the Free Games screen is checked or Free Games alerts are enabled.
+- **Local data**: everything is stored on your computer. The only outbound traffic is to Telegram/Discord (only if you enable those channels), to calendar URLs you explicitly ask to import, and to the free game feeds and store image CDNs (GamerPower, Epic Games Store and the stores' cover image hosts) when the Free Games screen is checked or Free Games alerts are enabled.
 
 ## Screenshots
 
@@ -137,12 +137,12 @@ Supported formats:
 
 The **Free Games** screen lives in its own sidebar group (**Free Games → Offers**) and follows the idea of Discord "free game" bots:
 
-- **What it shows**: active free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores, plus an **Upcoming** section with offers that have not started yet. Each card shows the store, the kind of offer, the original value (when available), start/end dates, the description and an **Open offer** button.
-- **Sources**: [GamerPower](https://www.gamerpower.com/) (PC games, early access and key giveaways) and the official **Epic Games Store** free promotions feed. Duplicates are merged, preferring the official Epic entry, and if one source fails the other is still shown.
+- **What it shows**: active free games, early access offers and key giveaways from **Epic Games**, **Steam**, **GOG** and other stores, plus an **Upcoming** section with offers that have not started yet. Each card shows its cover image, the store, the kind of offer, the original value (when available), start/end dates, the description and an **Open offer** button. The alert popup also displays a wide cover image.
+- **Sources**: [GamerPower](https://www.gamerpower.com/) (PC games, early access and key giveaways) and the official **Epic Games Store** free promotions feed. Duplicates are merged, preferring the official Epic entry, and if one source fails the other is still shown. Cover images are loaded in the background from the offer's image URL, resized to a small thumbnail and kept only in memory.
 - **Alerts**: enable **Free game alerts** on the Free Games screen or in **Settings → Free games**. The first successful check records the offers that are already active without alerting; after that, each new active offer alerts once. Upcoming offers are listed but only alert after they become active. Disabling alerts clears pending popups; enabling again records the current offers silently before alerting on new ones.
 - **Channels**: each new offer shows an in-app popup and toast, sends a native system notification and, when configured, a Telegram/Discord remote message. The window is brought to the front when an alert arrives.
 - **Automatic checks**: while alerts are enabled, offers are checked every 15 minutes (including while the app is in the tray) and can be refreshed manually with **Refresh**. Opening the screen also loads offers even with alerts turned off.
-- **Local state**: the enabled flag, the baseline flag and the list of already-seen offers (up to 2000 ids) are stored in `reminders.json`; settings are not included in exported backups.
+- **Local state**: the enabled flag, the baseline flag and the list of already-seen offers (up to 2000 ids) are stored in `reminders.json`; settings are not included in exported backups. Cover images are cached only in memory and are not written to disk or backups.
 
 ## How it works
 
@@ -344,7 +344,7 @@ src/
   app.rs       egui interface, calendar UI, alert logic, modals, backups, settings UI
   model.rs     data model (reminder, interval, cycle, calendar events, settings)
   calendar.rs  annual calendar: ready-made packs, images, JSON/ICS/URL import, export
-  freegames.rs free games: GamerPower and Epic Games Store feeds, filtering, dedupe, alerts
+  freegames.rs free games: GamerPower and Epic Games Store feeds, cover images, filtering, dedupe, alerts
   storage.rs   local persistence, backup export and import
   i18n.rs      translations (English, Português do Brasil, Español)
   remote.rs    Telegram and Discord notification senders
@@ -368,7 +368,7 @@ build.rs       Windows executable icon and metadata
 cargo test
 ```
 
-The tests cover cycle and month calculations (including end of month), repeated alerts up to the limit, cycle reset on check-in, data serialization, disk save/load, corrupted file backup, backup export/import (including calendar events), the activation protocol, localization (dates, plurals, phrases), settings defaults, the Telegram/Discord request payloads and error handling (against a local mock HTTP server), the calendar (Easter dates, leap-year clamping, yearly firing, ready-made packs and duplicate skipping, JSON/ICS parsing, calendar export/import and image data URLs) and free games (GamerPower and Epic Games Store parsing, filtering, merging and duplicate removal, baseline/alert-once behavior, seen-list sanitization and URL validation).
+The tests cover cycle and month calculations (including end of month), repeated alerts up to the limit, cycle reset on check-in, data serialization, disk save/load, corrupted file backup, backup export/import (including calendar events), the activation protocol, localization (dates, plurals, phrases), settings defaults, the Telegram/Discord request payloads and error handling (against a local mock HTTP server), the calendar (Easter dates, leap-year clamping, yearly firing, ready-made packs and duplicate skipping, JSON/ICS parsing, calendar export/import and image data URLs) and free games (GamerPower and Epic Games Store parsing, filtering, merging and duplicate removal, cover image extraction and preference, thumbnail decoding, baseline/alert-once behavior, seen-list sanitization and URL validation).
 
 ## License
 
