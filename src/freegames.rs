@@ -11,7 +11,7 @@ use std::time::Duration;
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use serde_json::Value;
 
-use crate::model::FreeGamesSettings;
+use crate::model::{FreeGamesSettings, PlatformFilter};
 
 pub const GAMERPOWER_URL: &str = "https://www.gamerpower.com/api/giveaways?platform=pc";
 pub const EPIC_URL: &str = "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US";
@@ -22,7 +22,27 @@ pub const MAX_IMAGE_WIDTH: u32 = 640;
 pub const MAX_IMAGE_HEIGHT: u32 = 360;
 pub const MAX_SEEN: usize = 2000;
 pub const MAX_DESCRIPTION_CHARS: usize = 600;
+pub const MIN_POLL_MINUTES: u32 = 5;
+pub const MAX_POLL_MINUTES: u32 = 24 * 60;
+#[allow(dead_code)]
 pub const POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
+
+/// Lojas exibidas no filtro de lojas das configurações.
+pub const KNOWN_STORES: [&str; 8] = [
+    "Epic Games",
+    "Steam",
+    "GOG",
+    "itch.io",
+    "STOVE",
+    "IndieGala",
+    "DRM-Free",
+    "PC",
+];
+
+/// Intervalo de verificação efetivo (sempre dentro dos limites aceitos).
+pub fn poll_interval(minutes: u32) -> Duration {
+    Duration::from_secs(u64::from(minutes.clamp(MIN_POLL_MINUTES, MAX_POLL_MINUTES)) * 60)
+}
 
 /// Tipo de oferta gratuita exibida pelo app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +66,8 @@ pub struct FreeGame {
     pub published_at: Option<DateTime<Utc>>,
     pub starts_at: Option<DateTime<Utc>>,
     pub end_at: Option<DateTime<Utc>>,
+    /// Plataformas informadas pela fonte (ex.: `PC`, `Steam`, `Playstation 4/5`).
+    pub platforms: Vec<String>,
 }
 
 impl FreeGame {
@@ -60,6 +82,57 @@ impl FreeGame {
     /// Oferta que ainda vai começar.
     pub fn is_upcoming(&self, now: DateTime<Utc>) -> bool {
         self.starts_at.is_some_and(|start| start > now)
+    }
+
+    /// Indica se a oferta roda em PC (Windows/macOS/Linux).
+    pub fn supports_pc(&self) -> bool {
+        self.platforms.iter().any(|platform| {
+            let lower = platform.to_ascii_lowercase();
+            lower == "pc"
+                || lower.contains("windows")
+                || lower.contains("macos")
+                || lower.contains("mac os")
+                || lower.contains("linux")
+        })
+    }
+
+    /// Indica se a oferta está disponível em algum console ou plataforma móvel.
+    pub fn supports_console(&self) -> bool {
+        self.platforms.iter().any(|platform| {
+            let lower = platform.to_ascii_lowercase();
+            [
+                "playstation",
+                "ps4",
+                "ps5",
+                "xbox",
+                "nintendo",
+                "switch",
+                "android",
+                "ios",
+                "mobile",
+            ]
+            .iter()
+            .any(|needle| lower.contains(needle))
+        })
+    }
+
+    pub fn matches_platform(&self, filter: PlatformFilter) -> bool {
+        match filter {
+            PlatformFilter::All => true,
+            PlatformFilter::Pc => self.supports_pc(),
+            PlatformFilter::Console => self.supports_console(),
+        }
+    }
+
+    pub fn store_excluded(&self, excluded_stores: &[String]) -> bool {
+        excluded_stores
+            .iter()
+            .any(|store| store.trim().eq_ignore_ascii_case(self.store))
+    }
+
+    /// Aplica os filtros de plataforma e loja das configurações.
+    pub fn matches_settings(&self, settings: &FreeGamesSettings) -> bool {
+        self.matches_platform(settings.platform) && !self.store_excluded(&settings.excluded_stores)
     }
 }
 
@@ -236,6 +309,7 @@ pub fn parse_gamerpower(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>,
         }
         let published_at = parse_gamerpower_date(item["published_date"].as_str().unwrap_or(""));
         let platforms = item["platforms"].as_str().unwrap_or("");
+        let platform_list = parse_platforms(platforms);
         let url = item["open_giveaway_url"]
             .as_str()
             .map(str::trim)
@@ -279,9 +353,31 @@ pub fn parse_gamerpower(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>,
             published_at,
             starts_at: None,
             end_at,
+            platforms: platform_list,
         });
     }
     Ok(games)
+}
+
+/// Converte o campo `platforms` do GamerPower em uma lista normalizada.
+fn parse_platforms(raw: &str) -> Vec<String> {
+    let mut platforms: Vec<String> = Vec::new();
+    for part in raw.split(',') {
+        let token = part.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if !platforms
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(token))
+        {
+            platforms.push(token.to_string());
+        }
+    }
+    if platforms.is_empty() {
+        platforms.push("PC".to_string());
+    }
+    platforms
 }
 
 fn parse_gamerpower_date(raw: &str) -> Option<DateTime<Utc>> {
@@ -375,6 +471,7 @@ pub fn parse_epic(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>, Fetch
             published_at: None,
             starts_at: Some(start_at),
             end_at: Some(end_at),
+            platforms: vec!["PC".to_string()],
         });
     }
     Ok(games)
@@ -623,7 +720,10 @@ pub fn collect_alerts(
     for game in active {
         if !settings.seen.iter().any(|seen| seen == &game.id) {
             remember_seen(&mut settings.seen, &game.id);
-            new_alerts.push(game.clone());
+            // Ofertas fora dos filtros são registradas como vistas, mas não alertam.
+            if game.matches_settings(settings) {
+                new_alerts.push(game.clone());
+            }
         }
     }
     AlertBatch {
@@ -660,6 +760,27 @@ pub fn sanitize_settings(settings: &mut FreeGamesSettings) {
         cleaned.drain(0..extra);
     }
     settings.seen = cleaned;
+    settings.check_interval_minutes = settings
+        .check_interval_minutes
+        .clamp(MIN_POLL_MINUTES, MAX_POLL_MINUTES);
+    let mut stores: Vec<String> = Vec::new();
+    for raw in settings.excluded_stores.drain(..) {
+        let store = raw.trim();
+        if store.is_empty()
+            || store.len() > 64
+            || store.chars().any(|c| c.is_control())
+            || stores
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(store))
+        {
+            continue;
+        }
+        stores.push(store.to_string());
+        if stores.len() >= 64 {
+            break;
+        }
+    }
+    settings.excluded_stores = stores;
 }
 
 /// Aceita apenas URLs http(s) sem espaços/controles e com host.
@@ -735,6 +856,7 @@ mod tests {
             published_at: None,
             starts_at,
             end_at,
+            platforms: vec!["PC".to_string(), "Steam".to_string()],
         }
     }
 
@@ -1079,17 +1201,64 @@ mod tests {
                 "".to_string(),
                 "gamerpower:2".to_string(),
             ],
+            check_interval_minutes: 1,
+            platform: PlatformFilter::Pc,
+            excluded_stores: vec![" Steam ".to_string(), "steam".to_string(), "".to_string()],
         };
         sanitize_settings(&mut settings);
         assert_eq!(
             settings.seen,
             vec!["epic:1".to_string(), "gamerpower:2".to_string()]
         );
+        assert_eq!(settings.check_interval_minutes, MIN_POLL_MINUTES);
+        assert_eq!(settings.excluded_stores, vec!["Steam".to_string()]);
 
         let mut big = FreeGamesSettings::default();
         big.seen = (0..(MAX_SEEN + 25)).map(|i| format!("id:{i}")).collect();
+        big.check_interval_minutes = u32::MAX;
         sanitize_settings(&mut big);
         assert_eq!(big.seen.len(), MAX_SEEN);
         assert_eq!(big.seen[0], "id:25");
+        assert_eq!(big.check_interval_minutes, MAX_POLL_MINUTES);
+    }
+
+    #[test]
+    fn platform_and_store_filters_apply_to_alerts() {
+        let now = dt(2026, 12, 19, 12, 0);
+        let mut pc = game("pc", "PC Game", None, Some(now + chrono::Duration::days(1)));
+        pc.platforms = vec!["PC".to_string(), "Steam".to_string()];
+        let mut console = game(
+            "console",
+            "Console Game",
+            None,
+            Some(now + chrono::Duration::days(1)),
+        );
+        console.store = "PC";
+        console.platforms = vec![
+            "PC".to_string(),
+            "Playstation 4/5".to_string(),
+            "Xbox One/Series X|S".to_string(),
+        ];
+
+        let mut settings = FreeGamesSettings::default();
+        settings.initialized = true;
+        settings.platform = PlatformFilter::Console;
+        let batch = collect_alerts(&mut settings, &[pc.clone(), console.clone()], now);
+        assert_eq!(batch.new_alerts.len(), 1);
+        assert_eq!(batch.new_alerts[0].id, "console");
+        assert!(settings.seen.contains(&"pc".to_string()));
+
+        let mut settings = FreeGamesSettings::default();
+        settings.initialized = true;
+        settings.excluded_stores = vec!["Steam".to_string()];
+        let batch = collect_alerts(&mut settings, &[pc, console], now);
+        assert_eq!(batch.new_alerts.len(), 1);
+        assert_eq!(batch.new_alerts[0].id, "console");
+
+        let mut settings = FreeGamesSettings::default();
+        settings.initialized = true;
+        settings.platform = PlatformFilter::Pc;
+        let batch = collect_alerts(&mut settings, &[game("a", "A", None, None)], now);
+        assert_eq!(batch.new_alerts.len(), 1);
     }
 }

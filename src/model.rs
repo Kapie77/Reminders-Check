@@ -485,8 +485,70 @@ pub struct RemoteSettings {
     pub discord: DiscordSettings,
 }
 
+/// Ordem de exibição das datas (Auto segue o idioma da interface).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DateFormat {
+    #[default]
+    Auto,
+    Mdy,
+    Dmy,
+    Ymd,
+}
+
+impl DateFormat {
+    pub const ALL: [DateFormat; 4] = [
+        DateFormat::Auto,
+        DateFormat::Mdy,
+        DateFormat::Dmy,
+        DateFormat::Ymd,
+    ];
+}
+
+/// Formato de horário (Auto usa 12h em inglês e 24h em português/espanhol).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeFormat {
+    #[default]
+    Auto,
+    TwelveHour,
+    TwentyFourHour,
+}
+
+impl TimeFormat {
+    pub const ALL: [TimeFormat; 3] = [
+        TimeFormat::Auto,
+        TimeFormat::TwelveHour,
+        TimeFormat::TwentyFourHour,
+    ];
+}
+
+/// Filtro de plataforma para ofertas de jogos grátis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PlatformFilter {
+    #[default]
+    All,
+    Pc,
+    Console,
+}
+
+impl PlatformFilter {
+    pub const ALL: [PlatformFilter; 3] = [
+        PlatformFilter::All,
+        PlatformFilter::Pc,
+        PlatformFilter::Console,
+    ];
+}
+
+pub const DEFAULT_FREE_GAMES_INTERVAL_MINUTES: u32 = 15;
+
+fn default_free_games_interval() -> u32 {
+    DEFAULT_FREE_GAMES_INTERVAL_MINUTES
+}
+
 /// Configurações do recurso "Free Games" (alertas de jogos grátis).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FreeGamesSettings {
     /// O usuário ativou os alertas de jogos grátis.
     #[serde(default)]
@@ -497,6 +559,28 @@ pub struct FreeGamesSettings {
     /// Ofertas já vistas (ids no formato `gamerpower:123` / `epic:abc`).
     #[serde(default)]
     pub seen: Vec<String>,
+    /// Intervalo entre verificações automáticas, em minutos.
+    #[serde(default = "default_free_games_interval")]
+    pub check_interval_minutes: u32,
+    /// Plataforma exibida/alertada: todas, PC ou console.
+    #[serde(default)]
+    pub platform: PlatformFilter,
+    /// Lojas ocultadas pelo usuário (vazio = todas as lojas).
+    #[serde(default)]
+    pub excluded_stores: Vec<String>,
+}
+
+impl Default for FreeGamesSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            initialized: false,
+            seen: Vec::new(),
+            check_interval_minutes: DEFAULT_FREE_GAMES_INTERVAL_MINUTES,
+            platform: PlatformFilter::All,
+            excluded_stores: Vec::new(),
+        }
+    }
 }
 
 /// Configurações persistidas do aplicativo.
@@ -517,6 +601,12 @@ pub struct Settings {
     /// Tema visual (padrão: escuro).
     #[serde(default)]
     pub theme: ThemeMode,
+    /// Ordem de exibição das datas.
+    #[serde(default)]
+    pub date_format: DateFormat,
+    /// Formato de exibição dos horários.
+    #[serde(default)]
+    pub time_format: TimeFormat,
     /// Canais de notificação remota (Telegram, Discord).
     #[serde(default)]
     pub remote: RemoteSettings,
@@ -536,6 +626,8 @@ impl Default for Settings {
             tray_hint_shown: false,
             language: Language::En,
             theme: ThemeMode::Dark,
+            date_format: DateFormat::Auto,
+            time_format: TimeFormat::Auto,
             remote: RemoteSettings::default(),
             calendar_seeded: false,
             free_games: FreeGamesSettings::default(),

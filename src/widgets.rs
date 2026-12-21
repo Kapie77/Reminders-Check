@@ -223,6 +223,20 @@ pub fn button_icon_sized(
     button_core(ui, label, icon, kind, height, font_size, false, 0.0, true)
 }
 
+pub fn button_disabled(ui: &mut Ui, label: &str, height: f32, font_size: f32) -> Response {
+    button_core(
+        ui,
+        label,
+        None,
+        ButtonKind::Secondary,
+        height,
+        font_size,
+        false,
+        0.0,
+        false,
+    )
+}
+
 pub fn button_full(ui: &mut Ui, label: &str, kind: ButtonKind, height: f32) -> Response {
     button_core(ui, label, None, kind, height, 14.0, true, 0.0, true)
 }
@@ -553,6 +567,31 @@ pub fn chip_icon(
 
 pub fn chip_link(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, hover_bg: Color32) -> Response {
     chip_core(ui, text, fg, bg, Some(theme::alpha(fg, 70)), true, hover_bg)
+}
+
+/// Chip clicável com estado selecionado (abas, filtros e lojas).
+pub fn selectable_chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
+    if selected {
+        chip_core(
+            ui,
+            text,
+            theme::WHITE,
+            theme::p().accent,
+            None,
+            true,
+            theme::p().accent_hover,
+        )
+    } else {
+        chip_core(
+            ui,
+            text,
+            theme::p().muted,
+            theme::p().surface_2,
+            Some(theme::p().border),
+            true,
+            theme::p().surface_3,
+        )
+    }
 }
 
 fn chip_core(

@@ -6,7 +6,7 @@
 use chrono::{DateTime, Datelike, Local, Months, NaiveDate, NaiveDateTime, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::model::IntervalUnit;
+use crate::model::{DateFormat, IntervalUnit, TimeFormat};
 
 /// Idiomas suportados pela interface. Inglês é o padrão.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -284,49 +284,109 @@ impl Tr {
 
     // ----- Datas ------------------------------------------------------------
 
-    pub fn format_naive_full(&self, local: NaiveDateTime) -> String {
+    /// Resolve `Auto` para a ordem usada tradicionalmente pelo idioma.
+    #[allow(dead_code)]
+    pub fn resolve_date_format(&self, format: DateFormat) -> DateFormat {
+        match format {
+            DateFormat::Auto => match self.lang {
+                Language::En => DateFormat::Mdy,
+                Language::PtBr | Language::Es => DateFormat::Dmy,
+            },
+            other => other,
+        }
+    }
+
+    /// Resolve `Auto` para 12h em inglês e 24h em português/espanhol.
+    pub fn resolve_time_format(&self, format: TimeFormat) -> TimeFormat {
+        match format {
+            TimeFormat::Auto => match self.lang {
+                Language::En => TimeFormat::TwelveHour,
+                Language::PtBr | Language::Es => TimeFormat::TwentyFourHour,
+            },
+            other => other,
+        }
+    }
+
+    fn time_connector(&self) -> &'static str {
         match self.lang {
-            Language::En => {
-                const MONTHS: [&str; 12] = [
-                    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
-                    "Dec",
-                ];
-                let month = MONTHS[(local.month() - 1) as usize];
-                let hour = local.hour();
+            Language::En => "at",
+            Language::PtBr => "às",
+            Language::Es => "a las",
+        }
+    }
+
+    pub fn format_time_with(&self, hour: u32, minute: u32, format: TimeFormat) -> String {
+        let hour = hour.min(23);
+        let minute = minute.min(59);
+        match self.resolve_time_format(format) {
+            TimeFormat::TwelveHour => {
                 let (h12, suffix) = match hour {
                     0 => (12, "AM"),
                     1..=11 => (hour, "AM"),
                     12 => (12, "PM"),
                     _ => (hour - 12, "PM"),
                 };
-                format!(
-                    "{month} {}, {} at {h12}:{:02} {suffix}",
-                    local.day(),
-                    local.year(),
-                    local.minute()
-                )
+                format!("{h12}:{minute:02} {suffix}")
             }
-            Language::PtBr => format!(
-                "{:02}/{:02}/{} às {:02}:{:02}",
-                local.day(),
-                local.month(),
-                local.year(),
-                local.hour(),
-                local.minute()
-            ),
-            Language::Es => format!(
-                "{:02}/{:02}/{} a las {:02}:{:02}",
-                local.day(),
-                local.month(),
-                local.year(),
-                local.hour(),
-                local.minute()
-            ),
+            TimeFormat::TwentyFourHour | TimeFormat::Auto => format!("{hour:02}:{minute:02}"),
         }
     }
 
+    pub fn format_naive_full_with(
+        &self,
+        local: NaiveDateTime,
+        date_format: DateFormat,
+        time_format: TimeFormat,
+    ) -> String {
+        let date = local.date();
+        let date_text = match date_format {
+            DateFormat::Auto => match self.lang {
+                Language::En => format!(
+                    "{} {}, {}",
+                    self.month_short(date.month()),
+                    date.day(),
+                    date.year()
+                ),
+                Language::PtBr | Language::Es => {
+                    format!("{:02}/{:02}/{}", date.day(), date.month(), date.year())
+                }
+            },
+            other => self.format_date_short_with(date, other),
+        };
+        let time_text = self.format_time_with(local.hour(), local.minute(), time_format);
+        format!("{date_text} {} {time_text}", self.time_connector())
+    }
+
+    #[allow(dead_code)]
+    pub fn format_naive_full(&self, local: NaiveDateTime) -> String {
+        self.format_naive_full_with(local, DateFormat::Auto, TimeFormat::Auto)
+    }
+
+    pub fn format_local_full_with(
+        &self,
+        dt: DateTime<Utc>,
+        date_format: DateFormat,
+        time_format: TimeFormat,
+    ) -> String {
+        self.format_naive_full_with(
+            dt.with_timezone(&Local).naive_local(),
+            date_format,
+            time_format,
+        )
+    }
+
+    #[allow(dead_code)]
     pub fn format_local_full(&self, dt: DateTime<Utc>) -> String {
-        self.format_naive_full(dt.with_timezone(&Local).naive_local())
+        self.format_local_full_with(dt, DateFormat::Auto, TimeFormat::Auto)
+    }
+
+    pub fn today_label_with(&self, format: DateFormat) -> String {
+        if format == DateFormat::Auto {
+            return self.today_label();
+        }
+        let today = Local::now().date_naive();
+        let weekday = self.weekday_name(today.weekday().num_days_from_monday() as usize);
+        format!("{weekday}, {}", self.format_date_short_with(today, format))
     }
 
     pub fn today_label(&self) -> String {
@@ -1111,33 +1171,53 @@ impl Tr {
     }
 
     /// Ex.: "Friday, December 25, 2026" / "sexta-feira, 25 de dezembro de 2026".
-    pub fn format_date_long(&self, date: NaiveDate) -> String {
+    pub fn format_date_long_with(&self, date: NaiveDate, format: DateFormat) -> String {
         let weekday = self.weekday_name(date.weekday().num_days_from_monday() as usize);
-        let month = self.month_name(date.month());
-        match self.lang {
-            Language::En => format!("{weekday}, {month} {}, {}", date.day(), date.year()),
-            Language::PtBr | Language::Es => {
-                format!("{weekday}, {} de {month} de {}", date.day(), date.year())
+        if format == DateFormat::Auto {
+            let month = self.month_name(date.month());
+            match self.lang {
+                Language::En => format!("{weekday}, {month} {}, {}", date.day(), date.year()),
+                Language::PtBr | Language::Es => {
+                    format!("{weekday}, {} de {month} de {}", date.day(), date.year())
+                }
             }
+        } else {
+            format!("{weekday}, {}", self.format_date_short_with(date, format))
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn format_date_long(&self, date: NaiveDate) -> String {
+        self.format_date_long_with(date, DateFormat::Auto)
     }
 
     /// Ex.: "Dec 25, 2026" (EN) / "25/12/2026" (PT/ES).
-    pub fn format_date_short(&self, date: NaiveDate) -> String {
-        match self.lang {
-            Language::En => format!(
-                "{} {}, {}",
-                self.month_short(date.month()),
-                date.day(),
-                date.year()
-            ),
-            Language::PtBr | Language::Es => {
-                format!("{:02}/{:02}/{}", date.day(), date.month(), date.year())
-            }
+    pub fn format_date_short_with(&self, date: NaiveDate, format: DateFormat) -> String {
+        match format {
+            DateFormat::Auto => match self.lang {
+                Language::En => format!(
+                    "{} {}, {}",
+                    self.month_short(date.month()),
+                    date.day(),
+                    date.year()
+                ),
+                Language::PtBr | Language::Es => {
+                    format!("{:02}/{:02}/{}", date.day(), date.month(), date.year())
+                }
+            },
+            DateFormat::Mdy => format!("{:02}/{:02}/{}", date.month(), date.day(), date.year()),
+            DateFormat::Dmy => format!("{:02}/{:02}/{}", date.day(), date.month(), date.year()),
+            DateFormat::Ymd => format!("{}-{:02}-{:02}", date.year(), date.month(), date.day()),
         }
     }
 
+    #[allow(dead_code)]
+    pub fn format_date_short(&self, date: NaiveDate) -> String {
+        self.format_date_short_with(date, DateFormat::Auto)
+    }
+
     /// Horário em formato 24h: "09:30".
+    #[allow(dead_code)]
     pub fn format_time(&self, hour: u32, minute: u32) -> String {
         format!("{:02}:{:02}", hour.min(23), minute.min(59))
     }
@@ -1339,6 +1419,48 @@ impl Tr {
         format!("{}: {time}", self.free_games_last_checked)
     }
 
+    fn minute_phrase(&self, minutes: u32) -> String {
+        let minutes = minutes.max(1);
+        match self.lang {
+            Language::En if minutes == 1 => "1 minute".to_string(),
+            Language::En => format!("{minutes} minutes"),
+            Language::PtBr if minutes == 1 => "1 minuto".to_string(),
+            Language::PtBr => format!("{minutes} minutos"),
+            Language::Es if minutes == 1 => "1 minuto".to_string(),
+            Language::Es => format!("{minutes} minutos"),
+        }
+    }
+
+    pub fn free_games_auto_note_for(&self, minutes: u32) -> String {
+        let span = self.minute_phrase(minutes);
+        match self.lang {
+            Language::En => format!(
+                "Offers are checked automatically every {span} while the app is running, including in the background."
+            ),
+            Language::PtBr => format!(
+                "As ofertas são verificadas automaticamente a cada {span} enquanto o app estiver rodando, inclusive em segundo plano."
+            ),
+            Language::Es => format!(
+                "Las ofertas se comprueban automáticamente cada {span} mientras la app esté abierta, incluso en segundo plano."
+            ),
+        }
+    }
+
+    pub fn free_games_alerts_desc_for(&self, minutes: u32) -> String {
+        let span = self.minute_phrase(minutes);
+        match self.lang {
+            Language::En => format!(
+                "When enabled, the app checks for new offers every {span} and alerts you here, through system notifications and through the remote channels you configured."
+            ),
+            Language::PtBr => format!(
+                "Quando ativado, o app verifica novas ofertas a cada {span} e avisa você aqui, nas notificações do sistema e nos canais remotos que você configurou."
+            ),
+            Language::Es => format!(
+                "Cuando está activado, la app comprueba nuevas ofertas cada {span} y te avisa aquí, en las notificaciones del sistema y en los canales remotos que configuraste."
+            ),
+        }
+    }
+
     pub fn free_game_alert_title(&self, title: &str) -> String {
         match self.lang {
             Language::En => format!("🎁 Free game: {title}"),
@@ -1490,7 +1612,24 @@ define_tr! {
 
     // ----- Configurações -----
     settings_title: "Settings", "Configurações", "Configuración";
-    settings_subtitle: "Adjust appearance, language, startup, free game alerts, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, inicialização, alertas de jogos grátis, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, inicio, alertas de juegos gratis, notificaciones remotas y dónde se guardan tus datos.";
+    settings_subtitle: "Adjust appearance, language, calendar date and time formats, startup, free game alerts, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, formatos de data e horário do calendário, inicialização, alertas de jogos grátis, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, formatos de fecha y hora del calendario, inicio, alertas de juegos gratis, notificaciones remotas y dónde se guardan tus datos.";
+    settings_tab_all: "All", "Todos", "Todos";
+    settings_tab_calendar: "Calendar", "Calendário", "Calendario";
+    settings_tab_reminders: "Reminders", "Lembretes", "Recordatorios";
+    settings_tab_free_games: "Free games", "Jogos grátis", "Juegos gratis";
+    section_calendar_settings: "CALENDAR", "CALENDÁRIO", "CALENDARIO";
+    date_format_title: "Date format", "Formato da data", "Formato de fecha";
+    date_format_desc: "Choose the order in which dates are shown.", "Escolha a ordem em que as datas são exibidas.", "Elige el orden en que se muestran las fechas.";
+    date_format_auto: "Automatic", "Automático", "Automático";
+    date_format_mdy: "Month / Day / Year", "Mês / Dia / Ano", "Mes / Día / Año";
+    date_format_dmy: "Day / Month / Year", "Dia / Mês / Ano", "Día / Mes / Año";
+    date_format_ymd: "Year / Month / Day", "Ano / Mês / Dia", "Año / Mes / Día";
+    time_format_title: "Time format", "Formato do horário", "Formato de hora";
+    time_format_desc: "Choose between 12-hour (1 PM) and 24-hour (13:00) time.", "Escolha entre horário de 12 horas (1 PM) e 24 horas (13:00).", "Elige entre formato de 12 horas (1 PM) y 24 horas (13:00).";
+    time_format_auto: "Automatic", "Automático", "Automático";
+    time_format_12h: "12-hour (1 PM)", "12 horas (1 PM)", "12 horas (1 PM)";
+    time_format_24h: "24-hour (13:00)", "24 horas (13:00)", "24 horas (13:00)";
+    date_format_preview: "Preview", "Prévia", "Vista previa";
     section_startup: "STARTUP & BACKGROUND", "INICIALIZAÇÃO E SEGUNDO PLANO", "INICIO Y SEGUNDO PLANO";
     autostart_title: "Start with the computer", "Iniciar com o computador", "Iniciar con el equipo";
     autostart_desc: "Opens Memori minimized in the tray when you turn on the computer.", "Abre o Memori minimizado na bandeja ao ligar o computador.", "Abre Memori minimizado en la bandeja al encender el equipo.";
@@ -1713,10 +1852,8 @@ define_tr! {
     free_games_title: "Free Games", "Jogos Grátis", "Juegos Gratis";
     free_games_subtitle: "Free games, early access and key giveaways from Epic Games, Steam, GOG and other stores.", "Jogos grátis, acesso antecipado e sorteios de chaves da Epic Games, Steam, GOG e outras lojas.", "Juegos gratis, acceso anticipado y sorteos de claves de Epic Games, Steam, GOG y otras tiendas.";
     free_games_alerts_title: "Free game alerts", "Alertas de jogos grátis", "Alertas de juegos gratis";
-    free_games_alerts_desc: "When enabled, the app checks for new offers every 15 minutes and alerts you here, through system notifications and through the remote channels you configured.", "Quando ativado, o app verifica novas ofertas a cada 15 minutos e avisa você aqui, nas notificações do sistema e nos canais remotos que você configurou.", "Cuando está activado, la app comprueba nuevas ofertas cada 15 minutos y te avisa aquí, en las notificaciones del sistema y en los canales remotos que configuraste.";
     free_games_alerts_on: "Free game alerts enabled. Current offers were recorded and you will be alerted when a new one appears.", "Alertas de jogos grátis ativados. As ofertas atuais foram registradas e você será avisado quando uma nova aparecer.", "Alertas de juegos gratis activados. Las ofertas actuales quedaron registradas y te avisaremos cuando aparezca una nueva.";
     free_games_alerts_off: "Free game alerts disabled.", "Alertas de jogos grátis desativados.", "Alertas de juegos gratis desactivados.";
-    free_games_auto_note: "Offers are checked automatically every 15 minutes while the app is running, including in the background.", "As ofertas são verificadas automaticamente a cada 15 minutos enquanto o app estiver rodando, inclusive em segundo plano.", "Las ofertas se comprueban automáticamente cada 15 minutos mientras la app esté abierta, incluso en segundo plano.";
     free_games_sources_note: "Sources: GamerPower and the official Epic Games Store feed. Claiming may require a free account on the store.", "Fontes: GamerPower e o feed oficial da Epic Games Store. Resgatar pode exigir uma conta gratuita na loja.", "Fuentes: GamerPower y el feed oficial de Epic Games Store. Canjear puede requerir una cuenta gratuita en la tienda.";
     free_games_refresh: "Refresh", "Atualizar", "Actualizar";
     free_games_refreshing: "Checking...", "Verificando...", "Comprobando...";
@@ -1738,6 +1875,22 @@ define_tr! {
     free_games_kind_early_access: "Early Access", "Acesso Antecipado", "Acceso Anticipado";
     free_games_kind_key: "Key giveaway", "Sorteio de chave", "Sorteo de clave";
     free_games_popup_badge: "Free game", "Jogo grátis", "Juego gratis";
+    free_games_coming_soon: "Coming soon", "Em breve", "Próximamente";
+    free_games_online_title: "Online feature", "Recurso online", "Función en línea";
+    free_games_online_body: "Free Games works online: it needs an internet connection to check the GamerPower and Epic Games Store feeds and to load game images. While Memori is running, offers are checked automatically at the interval set in Settings, and new offers that match your platform and store filters appear here and can trigger notifications.", "Jogos Grátis funciona online: precisa de conexão com a internet para consultar as fontes do GamerPower e da Epic Games Store e carregar as imagens dos jogos. Enquanto o Memori estiver rodando, as ofertas são verificadas automaticamente no intervalo definido nas Configurações, e as novas ofertas que correspondem aos filtros de plataforma e loja aparecem aqui e podem gerar notificações.", "Juegos Gratis funciona en línea: necesita conexión a internet para consultar las fuentes de GamerPower y Epic Games Store y cargar las imágenes de los juegos. Mientras Memori esté abierto, las ofertas se comprueban automáticamente en el intervalo definido en Configuración, y las nuevas ofertas que coinciden con tus filtros de plataforma y tienda aparecen aquí y pueden generar notificaciones.";
+    free_games_no_match_title: "No offers match your filters", "Nenhuma oferta corresponde aos seus filtros", "Ninguna oferta coincide con tus filtros";
+    free_games_no_match_body: "Change the platform or store filters in Settings to see more offers.", "Altere os filtros de plataforma ou loja nas Configurações para ver mais ofertas.", "Cambia los filtros de plataforma o tienda en Configuración para ver más ofertas.";
+    free_games_filters_active: "Filters active", "Filtros ativos", "Filtros activos";
+    free_games_check_interval_title: "Check interval", "Intervalo de verificação", "Intervalo de comprobación";
+    free_games_check_interval_desc: "How often the app checks for new offers while running (5 to 1440 minutes).", "Com que frequência o app verifica novas ofertas enquanto está rodando (5 a 1440 minutos).", "Con qué frecuencia la app comprueba nuevas ofertas mientras está abierta (5 a 1440 minutos).";
+    free_games_interval_unit: "minutes", "minutos", "minutos";
+    free_games_platform_title: "Platform", "Plataforma", "Plataforma";
+    free_games_platform_desc: "Show and alert only offers for the selected platform.", "Exiba e alerte apenas ofertas para a plataforma selecionada.", "Muestra y avisa solo las ofertas de la plataforma seleccionada.";
+    platform_all: "All", "Todas", "Todas";
+    platform_pc: "PC", "PC", "PC";
+    platform_console: "Console", "Console", "Consola";
+    free_games_stores_title: "Stores", "Lojas", "Tiendas";
+    free_games_stores_desc: "Choose which stores to include. Unchecked stores are hidden from the list and do not trigger alerts.", "Escolha quais lojas incluir. Lojas desmarcadas ficam ocultas na lista e não geram alertas.", "Elige qué tiendas incluir. Las tiendas desmarcadas se ocultan de la lista y no generan avisos.";
 
     // ----- Diálogos de arquivo -----
     fd_title_select_directory: "Select folder", "Selecionar pasta", "Seleccionar carpeta";
@@ -1825,6 +1978,75 @@ mod tests {
             Language::En.tr().format_naive_full(midnight),
             "Jan 5, 2026 at 12:05 AM"
         );
+    }
+
+    #[test]
+    fn date_and_time_formats_follow_settings() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 17).unwrap();
+        let local = date.and_hms_opt(14, 30, 0).unwrap();
+        let en = Language::En.tr();
+        let pt = Language::PtBr.tr();
+
+        assert_eq!(
+            en.format_date_short_with(date, DateFormat::Mdy),
+            "12/17/2026"
+        );
+        assert_eq!(
+            en.format_date_short_with(date, DateFormat::Dmy),
+            "17/12/2026"
+        );
+        assert_eq!(
+            pt.format_date_short_with(date, DateFormat::Ymd),
+            "2026-12-17"
+        );
+        assert_eq!(
+            en.format_date_short_with(date, DateFormat::Auto),
+            "Dec 17, 2026"
+        );
+        assert_eq!(
+            pt.format_date_short_with(date, DateFormat::Auto),
+            "17/12/2026"
+        );
+        assert_eq!(
+            en.format_naive_full_with(local, DateFormat::Dmy, TimeFormat::TwentyFourHour),
+            "17/12/2026 at 14:30"
+        );
+        assert_eq!(
+            pt.format_naive_full_with(local, DateFormat::Mdy, TimeFormat::TwelveHour),
+            "12/17/2026 às 2:30 PM"
+        );
+        assert_eq!(
+            en.format_time_with(0, 5, TimeFormat::TwelveHour),
+            "12:05 AM"
+        );
+        assert_eq!(
+            en.format_time_with(13, 5, TimeFormat::TwentyFourHour),
+            "13:05"
+        );
+        assert_eq!(
+            en.format_date_long_with(date, DateFormat::Ymd),
+            "Thursday, 2026-12-17"
+        );
+        assert_eq!(
+            pt.format_date_long_with(date, DateFormat::Auto),
+            "quinta-feira, 17 de dezembro de 2026"
+        );
+    }
+
+    #[test]
+    fn free_games_interval_strings_are_dynamic() {
+        assert_eq!(
+            Language::En.tr().free_games_auto_note_for(30),
+            "Offers are checked automatically every 30 minutes while the app is running, including in the background."
+        );
+        assert!(Language::PtBr
+            .tr()
+            .free_games_alerts_desc_for(60)
+            .contains("a cada 60 minutos"));
+        assert!(Language::Es
+            .tr()
+            .free_games_auto_note_for(5)
+            .contains("cada 5 minutos"));
     }
 
     #[test]
