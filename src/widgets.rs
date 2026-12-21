@@ -731,6 +731,9 @@ pub fn text_area(ui: &mut Ui, value: &mut String, hint: &str, rows: usize) -> Re
 }
 
 /// Campo numérico com setas/arraste, dentro de uma moldura estilizada.
+///
+/// O `DragValue` pinta a própria moldura/estado por padrão. Aqui o estilo é
+/// isolado para deixar apenas a moldura externa, evitando a caixa duplicada.
 pub fn number_input(
     ui: &mut Ui,
     value: &mut u32,
@@ -740,13 +743,33 @@ pub fn number_input(
     Frame::new()
         .fill(theme::p().input)
         .corner_radius(theme::rounded(10))
-        .inner_margin(Margin::symmetric(8, 7))
+        .inner_margin(Margin::symmetric(8, 6))
         .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
-            ui.add_sized(
-                [width, 22.0],
-                egui::DragValue::new(value).range(range).speed(1.0),
-            )
+            ui.scope(|ui| {
+                let visuals = ui.visuals_mut();
+                visuals.extreme_bg_color = Color32::TRANSPARENT;
+                visuals.text_edit_bg_color = Some(Color32::TRANSPARENT);
+                visuals.selection.stroke = Stroke::NONE;
+                for widget in [
+                    &mut visuals.widgets.inactive,
+                    &mut visuals.widgets.hovered,
+                    &mut visuals.widgets.active,
+                    &mut visuals.widgets.open,
+                ] {
+                    widget.bg_fill = Color32::TRANSPARENT;
+                    widget.weak_bg_fill = Color32::TRANSPARENT;
+                    widget.bg_stroke = Stroke::NONE;
+                    widget.expansion = 0.0;
+                }
+                ui.spacing_mut().interact_size.y = 26.0;
+                ui.spacing_mut().button_padding = vec2(4.0, 0.0);
+                ui.add_sized(
+                    [width, 26.0],
+                    egui::DragValue::new(value).range(range).speed(1.0),
+                )
+            })
+            .inner
         })
         .inner
 }

@@ -4353,6 +4353,7 @@ impl RemindersApp {
                                 .inner_margin(Margin::symmetric(14, 11))
                                 .stroke(Stroke::new(1.0, theme::alpha(theme::p().accent, 70)))
                                 .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
                                         ui.label(
                                             RichText::new("🔔")
@@ -4955,38 +4956,41 @@ impl RemindersApp {
                                     }
                                 });
                         } else {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(tr.label_month)
-                                        .font(theme::regular(12.5))
-                                        .color(theme::p().muted),
-                                );
-                                egui::ComboBox::from_id_salt(("event-month", editor.session))
-                                    .selected_text(
-                                        RichText::new(tr.month_name_cap(editor.month))
-                                            .color(theme::p().text),
-                                    )
-                                    .width(150.0)
-                                    .show_ui(ui, |ui| {
-                                        for month in 1..=12u32 {
-                                            ui.selectable_value(
-                                                &mut editor.month,
-                                                month,
-                                                tr.month_name_cap(month),
-                                            );
-                                        }
-                                    });
-                                ui.add_space(4.0);
-                                ui.label(
-                                    RichText::new(tr.label_day)
-                                        .font(theme::regular(12.5))
-                                        .color(theme::p().muted),
-                                );
-                                let max_day = days_in_month(2024, editor.month);
-                                if editor.day > max_day {
-                                    editor.day = max_day;
-                                }
-                                widgets::number_input(ui, &mut editor.day, 44.0, 1..=max_day);
+                            ui.scope(|ui| {
+                                ui.spacing_mut().interact_size.y = 38.0;
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(tr.label_month)
+                                            .font(theme::regular(12.5))
+                                            .color(theme::p().muted),
+                                    );
+                                    egui::ComboBox::from_id_salt(("event-month", editor.session))
+                                        .selected_text(
+                                            RichText::new(tr.month_name_cap(editor.month))
+                                                .color(theme::p().text),
+                                        )
+                                        .width(150.0)
+                                        .show_ui(ui, |ui| {
+                                            for month in 1..=12u32 {
+                                                ui.selectable_value(
+                                                    &mut editor.month,
+                                                    month,
+                                                    tr.month_name_cap(month),
+                                                );
+                                            }
+                                        });
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        RichText::new(tr.label_day)
+                                            .font(theme::regular(12.5))
+                                            .color(theme::p().muted),
+                                    );
+                                    let max_day = days_in_month(2024, editor.month);
+                                    if editor.day > max_day {
+                                        editor.day = max_day;
+                                    }
+                                    widgets::number_input(ui, &mut editor.day, 44.0, 1..=max_day);
+                                });
                             });
                         }
 
@@ -6326,17 +6330,19 @@ impl RemindersApp {
     }
 
     fn file_dialog_ui(&mut self, ctx: &Context) {
-        let (picked, closed) = {
+        let (picked, finished) = {
             let Some(dialog) = self.file_dialog.as_mut() else {
                 return;
             };
             dialog.update(ctx);
             let picked = dialog.take_picked();
-            let closed = matches!(dialog.state(), DialogState::Closed);
-            (picked, closed)
+            // `Cancelled` e `Closed` também encerram o diálogo: sem isto o app
+            // ficaria preso com `file_dialog = Some(..)` e os modais não abririam.
+            let finished = !matches!(dialog.state(), DialogState::Open);
+            (picked, finished)
         };
 
-        if picked.is_some() || closed {
+        if finished {
             let mode = self.dialog_mode.take();
             self.file_dialog = None;
             if let Some(path) = picked {

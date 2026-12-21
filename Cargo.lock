@@ -945,8 +945,6 @@ dependencies = [
 [[package]]
 name = "egui-file-dialog"
 version = "0.17.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad4aad4f5e432e892c85af27d7aa5a04867748cc3ff9873af2a9052ef7cfce71"
 dependencies = [
  "directories",
  "dunce",

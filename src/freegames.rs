@@ -55,6 +55,8 @@ pub enum FreeGameKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreeGame {
     pub id: String,
+    /// Identificadores alternativos da mesma oferta em outras fontes.
+    pub source_ids: Vec<String>,
     pub title: String,
     pub store: &'static str,
     pub kind: FreeGameKind,
@@ -71,6 +73,11 @@ pub struct FreeGame {
 }
 
 impl FreeGame {
+    /// Todos os identificadores conhecidos desta oferta (principal + aliases).
+    pub fn all_ids(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.id.as_str()).chain(self.source_ids.iter().map(String::as_str))
+    }
+
     /// Oferta já disponível para resgate.
     pub fn is_active(&self, now: DateTime<Utc>) -> bool {
         if self.starts_at.is_some_and(|start| start > now) {
@@ -342,6 +349,7 @@ pub fn parse_gamerpower(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>,
         };
         games.push(FreeGame {
             id: format!("gamerpower:{raw_id}"),
+            source_ids: Vec::new(),
             title: title.clone(),
             store: detect_store(platforms),
             kind,
@@ -460,6 +468,7 @@ pub fn parse_epic(json: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>, Fetch
         let image_url = epic_image(element);
         games.push(FreeGame {
             id: format!("epic:{raw_id}"),
+            source_ids: Vec::new(),
             title,
             store: "Epic Games",
             kind: FreeGameKind::Game,
@@ -616,6 +625,8 @@ fn epic_worth(element: &Value) -> Option<String> {
 
 /// Junta as duas fontes, removendo duplicados por id e por título normalizado.
 /// Quando o mesmo jogo aparece nas duas, a entrada oficial da Epic prevalece.
+/// Os ids de todas as fontes ficam guardados como aliases, para que a oferta
+/// não volte a alertar quando uma das fontes atrasar a remoção.
 pub fn merge_games(gamerpower: Vec<FreeGame>, epic: Vec<FreeGame>) -> Vec<FreeGame> {
     let mut out: Vec<FreeGame> = Vec::new();
     let mut ids: HashSet<String> = HashSet::new();
@@ -630,12 +641,21 @@ pub fn merge_games(gamerpower: Vec<FreeGame>, epic: Vec<FreeGame>) -> Vec<FreeGa
                 let incoming_epic = game.id.starts_with("epic:");
                 let existing_epic = out[idx].id.starts_with("epic:");
                 if incoming_epic && !existing_epic {
+                    for alias in out[idx].all_ids() {
+                        push_source_id(&mut game.source_ids, &game.id, alias);
+                    }
                     if game.image_url.is_none() {
                         game.image_url = out[idx].image_url.clone();
                     }
                     out[idx] = game;
-                } else if out[idx].image_url.is_none() {
-                    out[idx].image_url = game.image_url.clone();
+                } else {
+                    let primary = out[idx].id.clone();
+                    for alias in game.all_ids() {
+                        push_source_id(&mut out[idx].source_ids, &primary, alias);
+                    }
+                    if out[idx].image_url.is_none() {
+                        out[idx].image_url = game.image_url.clone();
+                    }
                 }
                 continue;
             }
@@ -644,6 +664,13 @@ pub fn merge_games(gamerpower: Vec<FreeGame>, epic: Vec<FreeGame>) -> Vec<FreeGa
         out.push(game);
     }
     out
+}
+
+fn push_source_id(target: &mut Vec<String>, primary: &str, id: &str) {
+    if id == primary || target.iter().any(|existing| existing == id) {
+        return;
+    }
+    target.push(id.to_string());
 }
 
 /// Normaliza o título para comparar ofertas entre fontes.
@@ -709,7 +736,7 @@ pub fn collect_alerts(
     if !settings.initialized {
         settings.initialized = true;
         for game in &active {
-            remember_seen(&mut settings.seen, &game.id);
+            remember_game(&mut settings.seen, game);
         }
         return AlertBatch {
             baselined: true,
@@ -718,8 +745,13 @@ pub fn collect_alerts(
     }
     let mut new_alerts = Vec::new();
     for game in active {
-        if !settings.seen.iter().any(|seen| seen == &game.id) {
-            remember_seen(&mut settings.seen, &game.id);
+        let known = game
+            .all_ids()
+            .any(|id| settings.seen.iter().any(|seen| seen == id));
+        // Registra todos os aliases mesmo quando a oferta já era conhecida por
+        // outra fonte; assim a troca de id não gera um alerta duplicado depois.
+        remember_game(&mut settings.seen, game);
+        if !known {
             // Ofertas fora dos filtros são registradas como vistas, mas não alertam.
             if game.matches_settings(settings) {
                 new_alerts.push(game.clone());
@@ -729,6 +761,12 @@ pub fn collect_alerts(
     AlertBatch {
         baselined: false,
         new_alerts,
+    }
+}
+
+fn remember_game(seen: &mut Vec<String>, game: &FreeGame) {
+    for id in game.all_ids() {
+        remember_seen(seen, id);
     }
 }
 
@@ -845,6 +883,7 @@ mod tests {
     ) -> FreeGame {
         FreeGame {
             id: id.to_string(),
+            source_ids: Vec::new(),
             title: title.to_string(),
             store: "Steam",
             kind: FreeGameKind::Game,
@@ -1126,6 +1165,75 @@ mod tests {
             merged[0].image_url.as_deref(),
             Some("https://cdn.example/gamerpower.jpg")
         );
+    }
+
+    #[test]
+    fn merge_remembers_source_ids_from_both_feeds() {
+        let now = dt(2026, 12, 21, 12, 0);
+        let gp = vec![FreeGame {
+            id: "gamerpower:3901".to_string(),
+            title: "Graveyard Keeper (Epic Games) Giveaway".to_string(),
+            store: "Epic Games",
+            ..game(
+                "gamerpower:3901",
+                "x",
+                None,
+                Some(now + chrono::Duration::hours(12)),
+            )
+        }];
+        let ep = vec![FreeGame {
+            id: "epic:abc".to_string(),
+            title: "Graveyard Keeper".to_string(),
+            store: "Epic Games",
+            ..game(
+                "epic:abc",
+                "x",
+                Some(now - chrono::Duration::hours(1)),
+                Some(now + chrono::Duration::hours(20)),
+            )
+        }];
+        let merged = merge_games(gp, ep);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].id, "epic:abc");
+        assert!(merged[0].all_ids().any(|id| id == "epic:abc"));
+        assert!(merged[0].all_ids().any(|id| id == "gamerpower:3901"));
+    }
+
+    #[test]
+    fn alert_is_not_repeated_when_epic_drops_offer_before_gamerpower() {
+        let now = dt(2026, 12, 21, 12, 0);
+        let gp = FreeGame {
+            id: "gamerpower:3901".to_string(),
+            title: "Graveyard Keeper (Epic Games) Giveaway".to_string(),
+            store: "Epic Games",
+            ..game(
+                "gamerpower:3901",
+                "x",
+                None,
+                Some(now + chrono::Duration::hours(12)),
+            )
+        };
+        let ep = FreeGame {
+            id: "epic:abc".to_string(),
+            title: "Graveyard Keeper".to_string(),
+            store: "Epic Games",
+            ..game(
+                "epic:abc",
+                "x",
+                Some(now - chrono::Duration::hours(1)),
+                Some(now + chrono::Duration::hours(20)),
+            )
+        };
+        let merged = merge_games(vec![gp.clone()], vec![ep]);
+        let mut settings = FreeGamesSettings::default();
+        let batch = collect_alerts(&mut settings, &merged, now);
+        assert!(batch.baselined);
+        assert!(settings.seen.contains(&"gamerpower:3901".to_string()));
+        assert!(settings.seen.contains(&"epic:abc".to_string()));
+
+        // A Epic removeu a oferta, mas o GamerPower ainda lista o mesmo jogo.
+        let batch = collect_alerts(&mut settings, &[gp], now);
+        assert!(batch.new_alerts.is_empty());
     }
 
     #[test]

@@ -58,3 +58,8 @@ lto = "thin"
 codegen-units = 4
 strip = true
 panic = "abort"
+
+# Versão local do egui-file-dialog com o campo de busca adaptado aos temas
+# claro/escuro do Memori (o upstream usa uma moldura escura fixa).
+[patch.crates-io]
+egui-file-dialog = { path = "vendor/egui-file-dialog" }
