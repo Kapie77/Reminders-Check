@@ -2218,7 +2218,6 @@ dependencies = [
  "open",
  "serde",
  "serde_json",
- "tauri-winrt-notification",
  "tray-icon",
  "ureq",
  "uuid",

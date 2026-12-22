@@ -511,6 +511,33 @@ pub fn chip(
     chip_core(ui, text, fg, bg, stroke, false, theme::p().surface_3)
 }
 
+/// Chip de categoria com texto em negrito (ex.: `JOGO GRÁTIS`, `LEMBRETE`).
+pub fn category_chip(
+    ui: &mut Ui,
+    text: &str,
+    fg: Color32,
+    bg: Color32,
+    stroke: Option<Color32>,
+) -> Response {
+    let font = theme::bold(11.5);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
+    let size = galley.size() + vec2(18.0, 12.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let radius = CornerRadius::same(((size.y * 0.32) as u8).min(10));
+    let painter = ui.painter().clone();
+    painter.rect_filled(rect, radius, bg);
+    if let Some(stroke_color) = stroke {
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0, stroke_color),
+            StrokeKind::Inside,
+        );
+    }
+    painter.galley(rect.center() - galley.size() / 2.0, galley, fg);
+    response
+}
+
 /// Chip com um ícone opcional à esquerda. Sem ícone, usa o glifo de reserva
 /// (por exemplo, um emoji) antes do texto.
 pub fn chip_icon(
@@ -750,7 +777,10 @@ pub fn number_input(
                 let visuals = ui.visuals_mut();
                 visuals.extreme_bg_color = Color32::TRANSPARENT;
                 visuals.text_edit_bg_color = Some(Color32::TRANSPARENT);
-                visuals.selection.stroke = Stroke::NONE;
+                // O texto selecionado no `DragValue` usa `selection.stroke`
+                // como cor; sem definir isto ele fica invisível.
+                visuals.selection.bg_fill = theme::alpha(theme::p().accent, 96);
+                visuals.selection.stroke = Stroke::new(1.0, theme::p().accent_hover);
                 for widget in [
                     &mut visuals.widgets.inactive,
                     &mut visuals.widgets.hovered,

@@ -583,6 +583,63 @@ impl Default for FreeGamesSettings {
     }
 }
 
+/// Sons disponíveis para as notificações nativas e popups do app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationSound {
+    /// Toque suave de duas notas.
+    #[default]
+    Chime,
+    /// Sino com cauda longa.
+    Bell,
+    /// Fanfarra curta ascendente.
+    Fanfare,
+    /// Sem som.
+    Silent,
+}
+
+impl NotificationSound {
+    pub const ALL: [NotificationSound; 4] = [
+        NotificationSound::Chime,
+        NotificationSound::Bell,
+        NotificationSound::Fanfare,
+        NotificationSound::Silent,
+    ];
+}
+
+/// Sons escolhidos para cada tipo de notificação.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationSounds {
+    #[serde(default = "default_reminder_sound")]
+    pub reminder: NotificationSound,
+    #[serde(default = "default_calendar_sound")]
+    pub calendar: NotificationSound,
+    #[serde(default = "default_free_game_sound")]
+    pub free_game: NotificationSound,
+}
+
+fn default_reminder_sound() -> NotificationSound {
+    NotificationSound::Chime
+}
+
+fn default_calendar_sound() -> NotificationSound {
+    NotificationSound::Bell
+}
+
+fn default_free_game_sound() -> NotificationSound {
+    NotificationSound::Fanfare
+}
+
+impl Default for NotificationSounds {
+    fn default() -> Self {
+        Self {
+            reminder: default_reminder_sound(),
+            calendar: default_calendar_sound(),
+            free_game: default_free_game_sound(),
+        }
+    }
+}
+
 /// Configurações persistidas do aplicativo.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -616,6 +673,9 @@ pub struct Settings {
     /// Alertas de jogos grátis.
     #[serde(default)]
     pub free_games: FreeGamesSettings,
+    /// Sons das notificações (lembrete, calendário e jogo grátis).
+    #[serde(default)]
+    pub notification_sounds: NotificationSounds,
 }
 
 impl Default for Settings {
@@ -631,6 +691,7 @@ impl Default for Settings {
             remote: RemoteSettings::default(),
             calendar_seeded: false,
             free_games: FreeGamesSettings::default(),
+            notification_sounds: NotificationSounds::default(),
         }
     }
 }

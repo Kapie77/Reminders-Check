@@ -6,7 +6,7 @@
 use chrono::{DateTime, Datelike, Local, Months, NaiveDate, NaiveDateTime, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::model::{DateFormat, IntervalUnit, TimeFormat};
+use crate::model::{DateFormat, IntervalUnit, NotificationSound, TimeFormat};
 
 /// Idiomas suportados pela interface. Inglês é o padrão.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -812,28 +812,6 @@ impl Tr {
         }
     }
 
-    pub fn due_toast_single(&self, title: &str) -> String {
-        match self.lang {
-            Language::En => format!("“{title}” is due! Click Done when you resolve it."),
-            Language::PtBr => format!("“{title}” venceu! Clique em Conferido quando resolver."),
-            Language::Es => format!("¡“{title}” venció! Haz clic en Hecho cuando lo resuelvas."),
-        }
-    }
-
-    pub fn due_toast_multi(&self, title: &str, seq: u32, total: u32) -> String {
-        match self.lang {
-            Language::En => format!(
-                "“{title}” is due! Alert {seq} of {total} — click Done when you resolve it."
-            ),
-            Language::PtBr => format!(
-                "“{title}” venceu! Aviso {seq} de {total} — clique em Conferido quando resolver."
-            ),
-            Language::Es => format!(
-                "¡“{title}” venció! Aviso {seq} de {total} — haz clic en Hecho cuando lo resuelvas."
-            ),
-        }
-    }
-
     pub fn export_done(&self, count_text: &str, path: &str) -> String {
         match self.lang {
             Language::En => format!("Backup exported: {count_text} saved to {path}."),
@@ -1404,14 +1382,14 @@ impl Tr {
         format!("{n} {word}")
     }
 
-    pub fn free_games_popup_more(&self, n: usize) -> String {
+    pub fn popup_more_waiting(&self, n: usize) -> String {
         match (self.lang, n == 1) {
-            (Language::En, true) => "1 more new offer waiting".to_string(),
-            (Language::En, false) => format!("{n} more new offers waiting"),
-            (Language::PtBr, true) => "Mais 1 oferta nova aguardando".to_string(),
-            (Language::PtBr, false) => format!("Mais {n} ofertas novas aguardando"),
-            (Language::Es, true) => "1 oferta nueva más esperando".to_string(),
-            (Language::Es, false) => format!("{n} ofertas nuevas más esperando"),
+            (Language::En, true) => "1 more notification waiting".to_string(),
+            (Language::En, false) => format!("{n} more notifications waiting"),
+            (Language::PtBr, true) => "Mais 1 notificação aguardando".to_string(),
+            (Language::PtBr, false) => format!("Mais {n} notificações aguardando"),
+            (Language::Es, true) => "1 notificación más esperando".to_string(),
+            (Language::Es, false) => format!("{n} notificaciones más esperando"),
         }
     }
 
@@ -1461,19 +1439,18 @@ impl Tr {
         }
     }
 
+    /// Título da oferta com um presente de cada lado (a categoria fica em
+    /// outra linha, então não repetimos "free game:" aqui).
     pub fn free_game_alert_title(&self, title: &str) -> String {
-        match self.lang {
-            Language::En => format!("🎁 Free game: {title}"),
-            Language::PtBr => format!("🎁 Jogo grátis: {title}"),
-            Language::Es => format!("🎁 Juego gratis: {title}"),
-        }
+        format!("🎁 {title} 🎁")
     }
 
-    pub fn free_game_toast(&self, title: &str) -> String {
-        match self.lang {
-            Language::En => format!("Free game: {title}"),
-            Language::PtBr => format!("Jogo grátis: {title}"),
-            Language::Es => format!("Juego gratis: {title}"),
+    pub fn sound_label(&self, sound: NotificationSound) -> &'static str {
+        match sound {
+            NotificationSound::Chime => self.sound_chime,
+            NotificationSound::Bell => self.sound_bell,
+            NotificationSound::Fanfare => self.sound_fanfare,
+            NotificationSound::Silent => self.sound_silent,
         }
     }
 
@@ -1503,9 +1480,10 @@ impl Tr {
         ends: Option<&str>,
         url: &str,
     ) -> String {
+        let category = self.notify_category_free_game;
         let header = self.free_game_alert_title(title);
         let details = self.free_game_details_line(store, kind, worth, ends);
-        format!("{header}\n{details}\n\n🔗 {url}")
+        format!("{category}\n{header}\n{details}\n\n🔗 {url}")
     }
 
     pub fn event_source(&self, source: Option<&str>) -> Option<String> {
@@ -1617,6 +1595,7 @@ define_tr! {
     settings_tab_calendar: "Calendar", "Calendário", "Calendario";
     settings_tab_reminders: "Reminders", "Lembretes", "Recordatorios";
     settings_tab_free_games: "Free games", "Jogos grátis", "Juegos gratis";
+    settings_tab_sounds: "Sounds", "Sons", "Sonidos";
     section_calendar_settings: "CALENDAR", "CALENDÁRIO", "CALENDARIO";
     date_format_title: "Date format", "Formato da data", "Formato de fecha";
     date_format_desc: "Choose the order in which dates are shown.", "Escolha a ordem em que as datas são exibidas.", "Elige el orden en que se muestran las fechas.";
@@ -1648,6 +1627,15 @@ define_tr! {
     language_en: "English", "English", "English";
     language_pt: "Português (Brasil)", "Português (Brasil)", "Português (Brasil)";
     language_es: "Español", "Español", "Español";
+    section_sounds: "NOTIFICATION SOUNDS", "SONS DAS NOTIFICAÇÕES", "SONIDOS DE LAS NOTIFICACIONES";
+    sounds_desc: "Choose the sound played for each notification type. Click an option to hear it right away; changes are saved automatically.", "Escolha o som tocado para cada tipo de notificação. Clique em uma opção para ouvir na hora; as alterações são salvas automaticamente.", "Elige el sonido que se reproduce para cada tipo de notificación. Haz clic en una opción para escucharlo al instante; los cambios se guardan automáticamente.";
+    sound_reminder_title: "Reminder sound", "Som do lembrete", "Sonido del recordatorio";
+    sound_calendar_title: "Calendar event sound", "Som do evento do calendário", "Sonido del evento del calendario";
+    sound_free_game_title: "Free game sound", "Som do jogo grátis", "Sonido del juego gratis";
+    sound_chime: "Chime", "Toque", "Toque";
+    sound_bell: "Bell", "Sino", "Campana";
+    sound_fanfare: "Fanfare", "Fanfarra", "Fanfarria";
+    sound_silent: "Silent", "Silencioso", "Silencioso";
     section_notifications: "REMOTE NOTIFICATIONS", "NOTIFICAÇÕES REMOTAS", "NOTIFICACIONES REMOTAS";
     notifications_intro: "Get alerts on your phone or another device when a reminder is due or a new free game appears (if Free Games alerts are enabled). Messages are sent only when something fires.", "Receba avisos no celular ou em outro dispositivo quando um lembrete vencer ou um novo jogo grátis aparecer (se os alertas de Jogos Grátis estiverem ativados). As mensagens são enviadas só quando algo dispara.", "Recibe avisos en tu teléfono u otro dispositivo cuando venza un recordatorio o aparezca un nuevo juego gratis (si los alertas de Juegos Gratis están activados). Los mensajes se envían solo cuando algo se dispara.";
     telegram_title: "Telegram", "Telegram", "Telegram";
@@ -1728,6 +1716,11 @@ define_tr! {
     tray_quit: "Quit", "Sair", "Salir";
     toast_done: "Done", "Conferido", "Hecho";
     toast_open: "Open", "Abrir", "Abrir";
+    notify_category_reminder: "REMINDER", "LEMBRETE", "RECORDATORIO";
+    notify_category_calendar: "CALENDAR EVENT", "EVENTO DE CALENDÁRIO", "EVENTO DE CALENDARIO";
+    notify_category_free_game: "FREE GAME", "JOGO GRÁTIS", "JUEGO GRATIS";
+    notify_category_info: "INFORMATION", "INFORMAÇÃO", "INFORMACIÓN";
+    popup_reminder_open: "Open reminder", "Abrir lembrete", "Abrir recordatorio";
     nothing_to_export: "You do not have any reminders or calendar events to export yet.", "Você ainda não tem lembretes ou eventos de calendário para exportar.", "Aún no tienes recordatorios ni eventos de calendario para exportar.";
     import_empty_file: "The file contains no reminders or calendar events.", "O arquivo não contém lembretes nem eventos de calendário.", "El archivo no contiene recordatorios ni eventos de calendario.";
     autostart_on: "Memori will start with your computer, minimized in the tray.", "O Memori vai iniciar junto com o computador, minimizado na bandeja.", "Memori se iniciará con tu equipo, minimizado en la bandeja.";
@@ -1874,7 +1867,6 @@ define_tr! {
     free_games_kind_game: "Game", "Jogo", "Juego";
     free_games_kind_early_access: "Early Access", "Acesso Antecipado", "Acceso Anticipado";
     free_games_kind_key: "Key giveaway", "Sorteio de chave", "Sorteo de clave";
-    free_games_popup_badge: "Free game", "Jogo grátis", "Juego gratis";
     free_games_coming_soon: "Coming soon", "Em breve", "Próximamente";
     free_games_online_title: "Online feature", "Recurso online", "Función en línea";
     free_games_online_body: "Free Games works online: it needs an internet connection to check the GamerPower and Epic Games Store feeds and to load game images. While Memori is running, offers are checked automatically at the interval set in Settings, and new offers that match your platform and store filters appear here and can trigger notifications.", "Jogos Grátis funciona online: precisa de conexão com a internet para consultar as fontes do GamerPower e da Epic Games Store e carregar as imagens dos jogos. Enquanto o Memori estiver rodando, as ofertas são verificadas automaticamente no intervalo definido nas Configurações, e as novas ofertas que correspondem aos filtros de plataforma e loja aparecem aqui e podem gerar notificações.", "Juegos Gratis funciona en línea: necesita conexión a internet para consultar las fuentes de GamerPower y Epic Games Store y cargar las imágenes de los juegos. Mientras Memori esté abierto, las ofertas se comprueban automáticamente en el intervalo definido en Configuración, y las nuevas ofertas que coinciden con tus filtros de plataforma y tienda aparecen aquí y pueden generar notificaciones.";
