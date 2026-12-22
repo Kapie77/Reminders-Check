@@ -12,7 +12,10 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Tr;
-use crate::model::{days_in_month, CalendarEvent, CalendarRule, Reminder, Store};
+use crate::model::{
+    days_in_month, CalendarEvent, CalendarRule, NotificationKind, NotificationRecord, Reminder,
+    Store,
+};
 
 pub const APP_NAME: &str = "Memori";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -63,6 +66,7 @@ pub fn load(path: &Path) -> LoadOutcome {
                 let tr = store.settings.language.tr();
                 sanitize_reminders(&mut store.reminders, tr);
                 sanitize_calendar_events(&mut store.calendar_events, tr);
+                sanitize_notifications_history(&mut store.notifications_history);
                 crate::freegames::sanitize_settings(&mut store.settings.free_games);
                 LoadOutcome {
                     store,
@@ -152,6 +156,45 @@ pub fn sanitize_calendar_events(events: &mut [CalendarEvent], tr: &Tr) {
                 e.source = Some(trimmed.chars().take(64).collect());
             }
         }
+    }
+}
+
+/// Normaliza registros antigos de jogos grátis no histórico: remove os
+/// presentes do nome do jogo e o tipo ("Game"/"Jogo"/"Juego") do corpo.
+pub fn sanitize_notifications_history(history: &mut [NotificationRecord]) {
+    const OLD_KIND_LABELS: [&str; 9] = [
+        "Game",
+        "Jogo",
+        "Juego",
+        "Early Access",
+        "Acesso Antecipado",
+        "Acceso Anticipado",
+        "Key giveaway",
+        "Sorteio de chave",
+        "Sorteo de clave",
+    ];
+    for record in history {
+        if record.kind != NotificationKind::FreeGame {
+            continue;
+        }
+        let title = record
+            .title
+            .trim_matches(|c: char| c == '🎁' || c.is_whitespace());
+        if !title.is_empty() {
+            record.title = title.to_string();
+        }
+        let body = record
+            .body
+            .split(" · ")
+            .filter(|part| {
+                let part = part.trim();
+                !OLD_KIND_LABELS
+                    .iter()
+                    .any(|label| label.eq_ignore_ascii_case(part))
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        record.body = body;
     }
 }
 
@@ -312,6 +355,22 @@ mod tests {
             std::env::temp_dir().join(format!("reminders-check-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir.join(name)
+    }
+
+    #[test]
+    fn old_free_game_history_is_normalized() {
+        let mut history = vec![NotificationRecord {
+            id: uuid::Uuid::new_v4(),
+            kind: NotificationKind::FreeGame,
+            title: "🎁 Dungeon Clawler 🎁".to_string(),
+            body: "Epic Games · Game · Ends Dec 23, 2026 at 1:00 PM".to_string(),
+            occurred_at: Utc::now(),
+            image_url: None,
+            link: None,
+        }];
+        sanitize_notifications_history(&mut history);
+        assert_eq!(history[0].title, "Dungeon Clawler");
+        assert_eq!(history[0].body, "Epic Games · Ends Dec 23, 2026 at 1:00 PM");
     }
 
     #[test]

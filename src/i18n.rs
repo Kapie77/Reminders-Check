@@ -1439,10 +1439,15 @@ impl Tr {
         }
     }
 
-    /// Título da oferta com um presente de cada lado (a categoria fica em
-    /// outra linha, então não repetimos "free game:" aqui).
+    /// Título da oferta: apenas o nome do jogo. Os presentes ficam no
+    /// título/categoria "FREE GAME".
     pub fn free_game_alert_title(&self, title: &str) -> String {
-        format!("🎁 {title} 🎁")
+        title.to_string()
+    }
+
+    /// Categoria da oferta com os presentes ao redor de "FREE GAME".
+    pub fn free_game_category_title(&self) -> String {
+        format!("🎁  {}  🎁", self.notify_category_free_game)
     }
 
     pub fn sound_label(&self, sound: NotificationSound) -> &'static str {
@@ -1476,11 +1481,10 @@ impl Tr {
     pub fn free_game_details_line(
         &self,
         store: &str,
-        kind: &str,
         worth: Option<&str>,
         ends: Option<&str>,
     ) -> String {
-        let mut parts = vec![store.to_string(), kind.to_string()];
+        let mut parts = vec![store.to_string()];
         if let Some(worth) = worth {
             parts.push(worth.to_string());
         }
@@ -1494,14 +1498,13 @@ impl Tr {
         &self,
         title: &str,
         store: &str,
-        kind: &str,
         worth: Option<&str>,
         ends: Option<&str>,
         url: &str,
     ) -> String {
-        let category = self.notify_category_free_game;
+        let category = self.free_game_category_title();
         let header = self.free_game_alert_title(title);
-        let details = self.free_game_details_line(store, kind, worth, ends);
+        let details = self.free_game_details_line(store, worth, ends);
         format!("{category}\n{header}\n{details}\n\n🔗 {url}")
     }
 
@@ -1649,6 +1652,10 @@ define_tr! {
     time_format_auto: "Automatic", "Automático", "Automático";
     time_format_12h: "12-hour (1 PM)", "12 horas (1 PM)", "12 horas (1 PM)";
     time_format_24h: "24-hour (13:00)", "24 horas (13:00)", "24 horas (13:00)";
+    time_format_12h_short: "12h", "12h", "12h";
+    time_format_24h_short: "24h", "24h", "24h";
+    time_am: "AM", "AM", "AM";
+    time_pm: "PM", "PM", "PM";
     date_format_preview: "Preview", "Prévia", "Vista previa";
     section_startup: "STARTUP & BACKGROUND", "INICIALIZAÇÃO E SEGUNDO PLANO", "INICIO Y SEGUNDO PLANO";
     autostart_title: "Start with the computer", "Iniciar com o computador", "Iniciar con el equipo";
@@ -2074,6 +2081,24 @@ mod tests {
         assert_eq!(
             pt.format_date_long_with(date, DateFormat::Auto),
             "quinta-feira, 17 de dezembro de 2026"
+        );
+    }
+
+    #[test]
+    fn free_game_notification_text_keeps_gifts_in_category() {
+        let en = Language::En.tr();
+        assert_eq!(
+            en.free_game_alert_title("Dungeon Clawler"),
+            "Dungeon Clawler"
+        );
+        assert_eq!(en.free_game_category_title(), "🎁  FREE GAME  🎁");
+        assert_eq!(
+            en.free_game_details_line("Epic Games", None, Some("Dec 23, 2026 at 1:00 PM")),
+            "Epic Games · Ends Dec 23, 2026 at 1:00 PM"
+        );
+        assert_eq!(
+            en.free_game_details_line("Epic Games", None, Some("Dec 23, 2026")),
+            "Epic Games · Ends Dec 23, 2026"
         );
     }
 

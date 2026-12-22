@@ -83,7 +83,7 @@ impl Palette {
     /// Tema escuro inspirado no launcher da Epic Games: fundos em carvão
     /// quase preto, bordas discretas, texto branco e azul Epic como destaque.
     pub fn dark() -> Self {
-        let accent = Color32::from_rgb(0x00, 0x74, 0xE4);
+        let accent = Color32::from_rgb(0x00, 0xAC, 0xFF);
         let white = Color32::WHITE;
         Self {
             dark: true,
@@ -103,8 +103,8 @@ impl Palette {
             faint: Color32::from_rgb(0x8E, 0x8E, 0x9C),
 
             accent,
-            accent_hover: Color32::from_rgb(0x2E, 0x8F, 0xF2),
-            accent_pressed: Color32::from_rgb(0x00, 0x5C, 0xB8),
+            accent_hover: Color32::from_rgb(0x33, 0xBD, 0xFF),
+            accent_pressed: Color32::from_rgb(0x00, 0x8C, 0xD6),
             cyan: Color32::from_rgb(0x26, 0xBB, 0xFF),
             success: Color32::from_rgb(0x2F, 0xCB, 0x7C),
             success_bright: Color32::from_rgb(0x4A, 0xDE, 0x9A),
@@ -122,7 +122,7 @@ impl Palette {
             selected_bg: alpha(accent, 56),
             selected_border: alpha(accent, 140),
             selected_fg: white,
-            selected_icon: Color32::from_rgb(0x2E, 0x8F, 0xF2),
+            selected_icon: Color32::from_rgb(0x4C, 0xC8, 0xFF),
             selected_badge_bg: alpha(white, 28),
             selected_badge_fg: white,
 
@@ -135,7 +135,7 @@ impl Palette {
 
     /// Tema claro, limpo e de alto contraste.
     pub fn light() -> Self {
-        let accent = Color32::from_rgb(0x00, 0x74, 0xE4);
+        let accent = Color32::from_rgb(0x00, 0xAC, 0xFF);
         Self {
             dark: false,
             bg: Color32::from_rgb(0xF1, 0xF3, 0xF6),
@@ -153,8 +153,8 @@ impl Palette {
             faint: Color32::from_rgb(0x69, 0x73, 0x84),
 
             accent,
-            accent_hover: Color32::from_rgb(0x1B, 0x86, 0xF0),
-            accent_pressed: Color32::from_rgb(0x00, 0x5F, 0xBF),
+            accent_hover: Color32::from_rgb(0x26, 0xBB, 0xFF),
+            accent_pressed: Color32::from_rgb(0x00, 0x8F, 0xD6),
             cyan: Color32::from_rgb(0x0B, 0x7F, 0xAD),
             success: Color32::from_rgb(0x12, 0x9A, 0x63),
             success_bright: Color32::from_rgb(0x0E, 0x84, 0x55),
@@ -174,7 +174,7 @@ impl Palette {
             selected_fg: Color32::from_rgb(0x0B, 0x4F, 0x94),
             selected_icon: accent,
             selected_badge_bg: alpha(accent, 40),
-            selected_badge_fg: Color32::from_rgb(0x00, 0x5C, 0xB8),
+            selected_badge_fg: Color32::from_rgb(0x00, 0x5C, 0x8A),
 
             backdrop: Color32::from_black_alpha(90),
             shadow: Color32::from_black_alpha(55),

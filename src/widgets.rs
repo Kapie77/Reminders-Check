@@ -252,12 +252,12 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, kind: ButtonKind, size: f32) -> Res
 /// Cabeçalho de grupo da navegação lateral, com seta de expandir/recolher.
 pub fn nav_section(
     ui: &mut Ui,
-    glyph: &str,
+    glyph: Option<&str>,
     label: &str,
     expanded: bool,
     active: bool,
 ) -> Response {
-    let height = 26.0;
+    let height = 28.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
@@ -281,28 +281,72 @@ pub fn nav_section(
     } else {
         theme::p().muted
     };
-    let arrow = if expanded { "▾" } else { "▸" };
-    let arrow_galley = painter.layout_no_wrap(arrow.to_string(), theme::semibold(11.0), fg);
-    painter.galley(
-        pos2(
-            rect.left() + 4.0,
-            rect.center().y - arrow_galley.size().y / 2.0,
-        ),
-        arrow_galley,
-        fg,
-    );
-    let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(14.0), fg);
-    painter.galley(
-        pos2(rect.left() + 22.0, rect.center().y - icon.size().y / 2.0),
-        icon,
-        fg,
-    );
+    let mut text_x = rect.left() + 12.0;
+    if let Some(glyph) = glyph {
+        let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(14.0), fg);
+        painter.galley(
+            pos2(rect.left() + 8.0, rect.center().y - icon.size().y / 2.0),
+            icon,
+            fg,
+        );
+        text_x = rect.left() + 30.0;
+    }
     let text = painter.layout_no_wrap(label.to_string(), theme::semibold(12.0), fg);
     painter.galley(
-        pos2(rect.left() + 44.0, rect.center().y - text.size().y / 2.0),
+        pos2(text_x, rect.center().y - text.size().y / 2.0),
         text,
         fg,
     );
+
+    // Seta alinhada à direita, dentro de um pequeno selo, para deixar claro
+    // que a seção pode ser expandida ou recolhida.
+    let arrow_fg = if active {
+        theme::p().accent_hover
+    } else {
+        theme::p().text_soft
+    };
+    let badge =
+        Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
+    let badge_bg = if active {
+        theme::alpha(theme::p().accent, 40)
+    } else {
+        theme::p().surface_2
+    };
+    painter.rect_filled(badge, theme::rounded(6), badge_bg);
+    let center = badge.center();
+    let chevron = Stroke::new(1.8, arrow_fg);
+    if expanded {
+        painter.line_segment(
+            [
+                pos2(center.x - 4.0, center.y - 2.0),
+                pos2(center.x, center.y + 2.0),
+            ],
+            chevron,
+        );
+        painter.line_segment(
+            [
+                pos2(center.x, center.y + 2.0),
+                pos2(center.x + 4.0, center.y - 2.0),
+            ],
+            chevron,
+        );
+    } else {
+        painter.line_segment(
+            [
+                pos2(center.x - 2.0, center.y - 4.0),
+                pos2(center.x + 2.0, center.y),
+            ],
+            chevron,
+        );
+        painter.line_segment(
+            [
+                pos2(center.x + 2.0, center.y),
+                pos2(center.x - 2.0, center.y + 4.0),
+            ],
+            chevron,
+        );
+    }
+
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let owned = label.to_string();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, owned.clone()));
@@ -312,18 +356,16 @@ pub fn nav_section(
 /// Subitem de navegação (levemente recuado em relação ao grupo).
 pub fn nav_sub_item(
     ui: &mut Ui,
-    glyph: &str,
     label: &str,
     count: Option<usize>,
     selected: bool,
     danger: bool,
 ) -> Response {
-    nav_item_indented(ui, glyph, label, count, selected, danger, 10.0)
+    nav_item_indented(ui, label, count, selected, danger, 10.0)
 }
 
 fn nav_item_indented(
     ui: &mut Ui,
-    glyph: &str,
     label: &str,
     count: Option<usize>,
     selected: bool,
@@ -362,23 +404,6 @@ fn nav_item_indented(
     } else {
         theme::p().text
     };
-    let icon_fg = if selected {
-        theme::p().selected_icon
-    } else if danger {
-        theme::p().danger
-    } else {
-        theme::p().text_soft
-    };
-
-    let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(15.0), icon_fg);
-    painter.galley(
-        pos2(
-            rect.left() + 12.0 + indent,
-            rect.center().y - icon.size().y / 2.0,
-        ),
-        icon,
-        icon_fg,
-    );
 
     let font = if selected {
         theme::semibold(14.0)
@@ -388,7 +413,7 @@ fn nav_item_indented(
     let text = painter.layout_no_wrap(label.to_string(), font, fg);
     painter.galley(
         pos2(
-            rect.left() + 38.0 + indent,
+            rect.left() + 12.0 + indent,
             rect.center().y - text.size().y / 2.0,
         ),
         text,
@@ -440,7 +465,7 @@ fn nav_item_indented(
 }
 
 /// Botão de rodapé da barra lateral (alinhado à esquerda).
-pub fn side_button(ui: &mut Ui, glyph: &str, label: &str, danger: bool) -> Response {
+pub fn side_button(ui: &mut Ui, glyph: Option<&str>, label: &str, danger: bool) -> Response {
     let height = 32.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
@@ -471,15 +496,19 @@ pub fn side_button(ui: &mut Ui, glyph: &str, label: &str, danger: bool) -> Respo
     } else {
         theme::p().text_soft
     };
-    let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(15.0), icon_fg);
-    painter.galley(
-        pos2(rect.left() + 10.0, rect.center().y - icon.size().y / 2.0),
-        icon,
-        icon_fg,
-    );
+    let mut text_x = rect.left() + 12.0;
+    if let Some(glyph) = glyph {
+        let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(15.0), icon_fg);
+        painter.galley(
+            pos2(rect.left() + 10.0, rect.center().y - icon.size().y / 2.0),
+            icon,
+            icon_fg,
+        );
+        text_x = rect.left() + 34.0;
+    }
     let text = painter.layout_no_wrap(label.to_string(), theme::medium(13.5), fg);
     painter.galley(
-        pos2(rect.left() + 34.0, rect.center().y - text.size().y / 2.0),
+        pos2(text_x, rect.center().y - text.size().y / 2.0),
         text,
         fg,
     );
@@ -603,7 +632,7 @@ pub fn chip_link(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, hover_bg: Co
 /// Chip clicável com estado selecionado (abas, filtros e lojas).
 pub fn selectable_chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
     if selected {
-        chip_core(
+        chip_core_with_font(
             ui,
             text,
             theme::WHITE,
@@ -611,16 +640,18 @@ pub fn selectable_chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
             None,
             true,
             theme::p().accent_hover,
+            theme::semibold(12.0),
         )
     } else {
-        chip_core(
+        chip_core_with_font(
             ui,
             text,
-            theme::p().muted,
+            theme::p().text_soft,
             theme::p().surface_2,
-            Some(theme::p().border),
+            None,
             true,
             theme::p().surface_3,
+            theme::medium(12.0),
         )
     }
 }
@@ -634,7 +665,29 @@ fn chip_core(
     clickable: bool,
     hover_bg: Color32,
 ) -> Response {
-    let font = theme::medium(12.0);
+    chip_core_with_font(
+        ui,
+        text,
+        fg,
+        bg,
+        stroke,
+        clickable,
+        hover_bg,
+        theme::medium(12.0),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn chip_core_with_font(
+    ui: &mut Ui,
+    text: &str,
+    fg: Color32,
+    bg: Color32,
+    stroke: Option<Color32>,
+    clickable: bool,
+    hover_bg: Color32,
+    font: egui::FontId,
+) -> Response {
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
     let size = galley.size() + vec2(18.0, 12.0);
     let sense = if clickable {
@@ -801,6 +854,60 @@ pub fn number_input(
                 ui.add_sized(
                     [width, 26.0],
                     egui::DragValue::new(value).range(range).speed(1.0),
+                )
+            })
+            .inner
+        })
+        .inner
+}
+
+/// Campo de horário (hora/minuto) com preenchimento de dois dígitos quando
+/// necessário (ex.: `09:00`).
+pub fn time_input(
+    ui: &mut Ui,
+    value: &mut u32,
+    width: f32,
+    range: std::ops::RangeInclusive<u32>,
+    pad: bool,
+) -> Response {
+    Frame::new()
+        .fill(theme::p().input)
+        .corner_radius(theme::rounded(10))
+        .inner_margin(Margin::symmetric(8, 6))
+        .stroke(Stroke::new(1.0, theme::p().border))
+        .show(ui, |ui| {
+            ui.scope(|ui| {
+                let visuals = ui.visuals_mut();
+                visuals.extreme_bg_color = Color32::TRANSPARENT;
+                visuals.text_edit_bg_color = Some(Color32::TRANSPARENT);
+                visuals.selection.bg_fill = theme::alpha(theme::p().accent, 96);
+                visuals.selection.stroke = Stroke::new(1.0, theme::p().accent_hover);
+                for widget in [
+                    &mut visuals.widgets.inactive,
+                    &mut visuals.widgets.hovered,
+                    &mut visuals.widgets.active,
+                    &mut visuals.widgets.open,
+                ] {
+                    widget.bg_fill = Color32::TRANSPARENT;
+                    widget.weak_bg_fill = Color32::TRANSPARENT;
+                    widget.bg_stroke = Stroke::NONE;
+                    widget.expansion = 0.0;
+                }
+                ui.spacing_mut().interact_size.y = 26.0;
+                ui.spacing_mut().button_padding = vec2(4.0, 0.0);
+                ui.add_sized(
+                    [width, 26.0],
+                    egui::DragValue::new(value)
+                        .range(range)
+                        .speed(1.0)
+                        .custom_formatter(move |n, _| {
+                            let value = n.round().max(0.0) as u32;
+                            if pad {
+                                format!("{value:02}")
+                            } else {
+                                value.to_string()
+                            }
+                        }),
                 )
             })
             .inner

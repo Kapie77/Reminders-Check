@@ -1454,24 +1454,20 @@ impl RemindersApp {
             {
                 self.free_games_popups.push_back(game.clone());
             }
-            let kind_label = free_game_kind_label(tr, &game);
             let ends = game
                 .end_at
                 .map(|end| tr.format_local_full_with(end, date_format, time_format));
+            let category = tr.free_game_category_title();
             let title = tr.free_game_alert_title(&game.title);
-            // O valor ("worth") não aparece na notificação do Windows.
-            let body = tr.free_game_details_line(game.store, kind_label, None, ends.as_deref());
+            // A notificação mostra apenas a loja e a data de término.
+            let body = tr.free_game_details_line(game.store, None, ends.as_deref());
             let image_url = game
                 .image_url
                 .as_deref()
                 .filter(|url| freegames::is_safe_http_url(url));
-            let _ = self.notifier.notify_message(
-                tr.notify_category_free_game,
-                &title,
-                &body,
-                image_url,
-                tr,
-            );
+            let _ = self
+                .notifier
+                .notify_message(&category, &title, &body, image_url, tr);
             let history_link = freegames::is_safe_http_url(&game.url).then(|| game.url.clone());
             self.record_history(
                 NotificationKind::FreeGame,
@@ -1495,14 +1491,12 @@ impl RemindersApp {
         let date_format = self.store.settings.date_format;
         let time_format = self.store.settings.time_format;
         let tr = self.tr();
-        let kind_label = free_game_kind_label(tr, game);
         let ends = game
             .end_at
             .map(|end| tr.format_local_full_with(end, date_format, time_format));
         let text = tr.free_game_remote_text(
             &game.title,
             game.store,
-            kind_label,
             game.worth.as_deref(),
             ends.as_deref(),
             &game.url,
@@ -2304,7 +2298,7 @@ impl RemindersApp {
                 ui.spacing_mut().item_spacing.y = 1.5;
                 if widgets::nav_section(
                     ui,
-                    "📅",
+                    Some("📅"),
                     tr.section_calendar,
                     self.calendar_expanded,
                     calendar_active,
@@ -2316,7 +2310,6 @@ impl RemindersApp {
                 if self.calendar_expanded {
                     if widgets::nav_sub_item(
                         ui,
-                        "📆",
                         tr.nav_month,
                         None,
                         self.view == View::Calendar,
@@ -2328,7 +2321,6 @@ impl RemindersApp {
                     }
                     if widgets::nav_sub_item(
                         ui,
-                        "📌",
                         tr.nav_events,
                         Some(self.store.calendar_events.len()),
                         self.view == View::Events,
@@ -2345,7 +2337,6 @@ impl RemindersApp {
                         .count();
                     if widgets::nav_sub_item(
                         ui,
-                        "📚",
                         tr.nav_calendars,
                         Some(active_packs),
                         self.view == View::Calendars,
@@ -2362,7 +2353,7 @@ impl RemindersApp {
                 let reminders_active = self.view == View::Reminders;
                 if widgets::nav_section(
                     ui,
-                    "🔔",
+                    Some("🔔"),
                     tr.section_reminders,
                     self.reminders_expanded,
                     reminders_active,
@@ -2375,17 +2366,16 @@ impl RemindersApp {
                     let now = self.now;
                     let due_count = self.store.due_count(now);
                     let entries = [
-                        (Filter::All, "📋", self.store.reminders.len()),
-                        (Filter::Due, "⏰", due_count),
-                        (Filter::Active, "✔", self.store.active_count()),
-                        (Filter::Paused, "⏸", self.store.paused_count()),
+                        (Filter::All, self.store.reminders.len()),
+                        (Filter::Due, due_count),
+                        (Filter::Active, self.store.active_count()),
+                        (Filter::Paused, self.store.paused_count()),
                     ];
-                    for (filter, glyph, count) in entries {
+                    for (filter, count) in entries {
                         let danger = filter == Filter::Due && due_count > 0;
                         let selected = self.view == View::Reminders && self.filter == filter;
                         if widgets::nav_sub_item(
                             ui,
-                            glyph,
                             filter.label(tr),
                             Some(count),
                             selected,
@@ -2402,7 +2392,7 @@ impl RemindersApp {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.search)
                                 .hint_text(
-                                    RichText::new(format!("🔍  {}", tr.search_hint))
+                                    RichText::new(tr.search_hint)
                                         .font(theme::regular(13.5))
                                         .color(theme::p().faint),
                                 )
@@ -2419,7 +2409,7 @@ impl RemindersApp {
                 let free_games_active = self.view == View::FreeGames;
                 if widgets::nav_section(
                     ui,
-                    "🎁",
+                    Some("🎁"),
                     tr.section_free_games,
                     self.free_games_expanded,
                     free_games_active,
@@ -2436,7 +2426,6 @@ impl RemindersApp {
                         .count();
                     if widgets::nav_sub_item(
                         ui,
-                        "🎮",
                         tr.nav_free_games,
                         Some(active_offers),
                         self.view == View::FreeGames,
@@ -2453,7 +2442,7 @@ impl RemindersApp {
                 let history_active = self.view == View::History;
                 if widgets::nav_section(
                     ui,
-                    "🕘",
+                    None,
                     tr.section_history,
                     self.history_expanded,
                     history_active,
@@ -2465,7 +2454,6 @@ impl RemindersApp {
                 if self.history_expanded
                     && widgets::nav_sub_item(
                         ui,
-                        "📜",
                         tr.nav_history,
                         Some(self.store.notifications_history.len()),
                         history_active,
@@ -2490,14 +2478,14 @@ impl RemindersApp {
                 .color(theme::p().faint),
             );
             ui.add_space(4.0);
-            if widgets::side_button(ui, "⚙", tr.settings, false).clicked() {
+            if widgets::side_button(ui, Some("⚙"), tr.settings, false).clicked() {
                 self.settings_open = true;
                 self.settings_tab = SettingsTab::All;
             }
-            if widgets::side_button(ui, "📥", tr.import_backup, false).clicked() {
+            if widgets::side_button(ui, None, tr.import_backup, false).clicked() {
                 self.begin_import();
             }
-            if widgets::side_button(ui, "📤", tr.export_backup, false).clicked() {
+            if widgets::side_button(ui, None, tr.export_backup, false).clicked() {
                 self.begin_export();
             }
             ui.add_space(2.0);
@@ -4329,7 +4317,11 @@ impl RemindersApp {
                 } else {
                     if !upcoming.is_empty() {
                         ui.horizontal(|ui| {
-                            widgets::section_label(ui, tr.free_games_upcoming_section);
+                            ui.label(
+                                RichText::new(tr.free_games_upcoming_section)
+                                    .font(theme::semibold(11.5))
+                                    .color(theme::p().accent_hover),
+                            );
                             ui.add_space(6.0);
                             ui.label(
                                 RichText::new(tr.free_games_active_count(upcoming.len()))
@@ -5404,6 +5396,8 @@ impl RemindersApp {
         };
         let tr = self.tr();
         let is_new = matches!(editor.target, EditorTarget::New);
+        let mut time_format = tr.resolve_time_format(self.store.settings.time_format);
+        let mut time_format_changed = false;
         let mut close = false;
         let mut submit = false;
         let mut choose_image = false;
@@ -5536,14 +5530,83 @@ impl RemindersApp {
                         ui.add_space(10.0);
                         modal_label(ui, tr.label_time);
                         ui.add_space(4.0);
+                        let twelve_hour = matches!(time_format, TimeFormat::TwelveHour);
                         ui.horizontal(|ui| {
-                            widgets::number_input(ui, &mut editor.hour, 50.0, 0..=23);
-                            ui.label(
-                                RichText::new(":")
-                                    .font(theme::semibold(16.0))
-                                    .color(theme::p().muted),
-                            );
-                            widgets::number_input(ui, &mut editor.minute, 50.0, 0..=59);
+                            if twelve_hour {
+                                let mut hour12 = match editor.hour {
+                                    0 => 12,
+                                    1..=12 => editor.hour,
+                                    hour => hour - 12,
+                                };
+                                let mut is_pm = editor.hour >= 12;
+                                let hour_response =
+                                    widgets::time_input(ui, &mut hour12, 50.0, 1..=12, false);
+                                ui.label(
+                                    RichText::new(":")
+                                        .font(theme::semibold(16.0))
+                                        .color(theme::p().muted),
+                                );
+                                widgets::time_input(ui, &mut editor.minute, 50.0, 0..=59, true);
+                                ui.add_space(4.0);
+                                let mut period_changed = false;
+                                if widgets::selectable_chip(ui, tr.time_am, !is_pm).clicked()
+                                    && is_pm
+                                {
+                                    is_pm = false;
+                                    period_changed = true;
+                                }
+                                if widgets::selectable_chip(ui, tr.time_pm, is_pm).clicked()
+                                    && !is_pm
+                                {
+                                    is_pm = true;
+                                    period_changed = true;
+                                }
+                                if hour_response.changed() || period_changed {
+                                    editor.hour = if is_pm {
+                                        if hour12 == 12 {
+                                            12
+                                        } else {
+                                            hour12 + 12
+                                        }
+                                    } else if hour12 == 12 {
+                                        0
+                                    } else {
+                                        hour12
+                                    };
+                                }
+                            } else {
+                                widgets::time_input(ui, &mut editor.hour, 50.0, 0..=23, true);
+                                ui.label(
+                                    RichText::new(":")
+                                        .font(theme::semibold(16.0))
+                                        .color(theme::p().muted),
+                                );
+                                widgets::time_input(ui, &mut editor.minute, 50.0, 0..=59, true);
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if widgets::selectable_chip(
+                                    ui,
+                                    tr.time_format_24h_short,
+                                    !twelve_hour,
+                                )
+                                .clicked()
+                                    && twelve_hour
+                                {
+                                    time_format = TimeFormat::TwentyFourHour;
+                                    time_format_changed = true;
+                                }
+                                if widgets::selectable_chip(
+                                    ui,
+                                    tr.time_format_12h_short,
+                                    twelve_hour,
+                                )
+                                .clicked()
+                                    && !twelve_hour
+                                {
+                                    time_format = TimeFormat::TwelveHour;
+                                    time_format_changed = true;
+                                }
+                            });
                         });
                         ui.add_space(6.0);
                         ui.label(
@@ -5638,6 +5701,10 @@ impl RemindersApp {
 
         if response.should_close() {
             close = true;
+        }
+        if time_format_changed {
+            self.store.settings.time_format = time_format;
+            self.persist();
         }
         if clear_easter {
             editor.easter_offset = None;
@@ -6182,7 +6249,7 @@ impl RemindersApp {
                 }
                 widgets::category_chip(
                     ui,
-                    &format!("🎁  {}", tr.notify_category_free_game),
+                    &tr.free_game_category_title(),
                     theme::p().accent_hover,
                     theme::accent_soft(),
                     Some(theme::alpha(theme::p().accent, 80)),
@@ -7486,12 +7553,19 @@ fn free_game_card_ui(
 ) -> bool {
     let mut open_clicked = false;
     let fill = if upcoming {
-        theme::blend(theme::p().surface, theme::p().accent, 0.06)
+        theme::blend(
+            theme::p().surface,
+            theme::p().accent,
+            if theme::p().dark { 0.16 } else { 0.09 },
+        )
     } else {
         theme::p().surface
     };
     let stroke = if upcoming {
-        Stroke::new(1.0, theme::alpha(theme::p().accent, 90))
+        Stroke::new(
+            1.5,
+            theme::alpha(theme::p().accent, if theme::p().dark { 175 } else { 145 }),
+        )
     } else {
         Stroke::new(1.0, theme::p().border)
     };
@@ -7502,9 +7576,6 @@ fn free_game_card_ui(
         .stroke(stroke)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            if upcoming {
-                ui.set_opacity(0.88);
-            }
             ui.horizontal(|ui| {
                 free_game_cover_ui(
                     ui,
