@@ -486,6 +486,7 @@ pub struct RemindersApp {
     free_games_rx: Receiver<FreeGamesFetchResult>,
     free_games_popups: VecDeque<FreeGame>,
     game_images: HashMap<String, (String, TextureHandle)>,
+    history_images: HashMap<String, (String, TextureHandle)>,
     game_image_pending: HashMap<String, String>,
     game_image_failed: HashSet<String>,
     game_image_queue: VecDeque<(String, String)>,
@@ -650,6 +651,7 @@ impl RemindersApp {
             free_games_rx,
             free_games_popups: VecDeque::new(),
             game_images: HashMap::new(),
+            history_images: HashMap::new(),
             game_image_pending: HashMap::new(),
             game_image_failed: HashSet::new(),
             game_image_queue: VecDeque::new(),
@@ -1183,8 +1185,14 @@ impl RemindersApp {
                 .calendar_events
                 .iter()
                 .find(|e| e.id == id)
-                .map(|event| (event.title.clone(), event.description.clone()));
-            if let Some((title, description)) = info {
+                .map(|event| {
+                    (
+                        event.title.clone(),
+                        event.description.clone(),
+                        event.image.clone(),
+                    )
+                });
+            if let Some((title, description, image)) = info {
                 let body = if description.is_empty() {
                     tr.popup_calendar_badge.to_string()
                 } else {
@@ -1194,10 +1202,10 @@ impl RemindersApp {
                     tr.notify_category_calendar,
                     &title,
                     &body,
-                    None,
+                    image.as_deref(),
                     tr,
                 );
-                self.record_history(NotificationKind::Calendar, title, body, None, None);
+                self.record_history(NotificationKind::Calendar, title, body, image, None);
             }
         }
         self.persist();
@@ -1324,6 +1332,35 @@ impl RemindersApp {
         self.pump_game_image_queue(ctx);
     }
 
+    /// Baixa a imagem de capa de um registro do histórico de notificações.
+    fn request_history_image(&mut self, ctx: &Context, id: Uuid, url: &str) {
+        if !freegames::is_safe_http_url(url) {
+            return;
+        }
+        let key = history_image_key(id);
+        if self
+            .history_images
+            .get(&key)
+            .is_some_and(|(cached, _)| cached == url)
+            || self.game_image_failed.contains(url)
+            || self
+                .game_image_pending
+                .get(&key)
+                .is_some_and(|pending| pending == url)
+        {
+            return;
+        }
+        self.game_image_pending.insert(key.clone(), url.to_string());
+        self.game_image_queue.push_back((key, url.to_string()));
+        self.pump_game_image_queue(ctx);
+    }
+
+    fn history_image_still_needed(&self, id: &str, url: &str) -> bool {
+        self.store.notifications_history.iter().any(|record| {
+            history_image_key(record.id) == id && record.image_url.as_deref() == Some(url)
+        })
+    }
+
     fn pump_game_image_queue(&mut self, ctx: &Context) {
         while self.game_image_in_flight < GAME_IMAGE_WORKERS {
             let Some((id, url)) = self.game_image_queue.pop_front() else {
@@ -1333,6 +1370,10 @@ impl RemindersApp {
                 || self.game_image_failed.contains(&url)
                 || self
                     .game_images
+                    .get(&id)
+                    .is_some_and(|(cached, _)| cached == &url)
+                || self
+                    .history_images
                     .get(&id)
                     .is_some_and(|(cached, _)| cached == &url)
             {
@@ -1380,26 +1421,40 @@ impl RemindersApp {
                     if is_current {
                         self.game_image_pending.remove(&id);
                     }
-                    let still_listed = self.free_games.iter().any(|game| {
-                        game.id == id && game.image_url.as_deref() == Some(url.as_str())
-                    });
-                    if is_current && still_listed {
+                    let is_history = id.starts_with("history-");
+                    let still_needed = if is_history {
+                        self.history_image_still_needed(&id, &url)
+                    } else {
+                        self.free_games.iter().any(|game| {
+                            game.id == id && game.image_url.as_deref() == Some(url.as_str())
+                        })
+                    };
+                    if is_current && still_needed {
                         let texture = ctx.load_texture(
-                            format!("free-game-{id}"),
+                            format!("notification-image-{id}"),
                             image,
                             egui::TextureOptions::LINEAR,
                         );
                         self.game_image_failed.remove(&url);
-                        self.game_images.insert(id, (url, texture));
+                        if is_history {
+                            self.history_images.insert(id, (url, texture));
+                        } else {
+                            self.game_images.insert(id, (url, texture));
+                        }
                     }
                 }
                 GameImageResult::Failed { id, url } => {
                     if self.game_image_pending.get(&id) == Some(&url) {
                         self.game_image_pending.remove(&id);
-                        let still_listed = self.free_games.iter().any(|game| {
-                            game.id == id && game.image_url.as_deref() == Some(url.as_str())
-                        });
-                        if still_listed {
+                        let is_history = id.starts_with("history-");
+                        let still_needed = if is_history {
+                            self.history_image_still_needed(&id, &url)
+                        } else {
+                            self.free_games.iter().any(|game| {
+                                game.id == id && game.image_url.as_deref() == Some(url.as_str())
+                            })
+                        };
+                        if still_needed {
                             self.game_image_failed.insert(url);
                         }
                     }
@@ -1419,23 +1474,34 @@ impl RemindersApp {
                     .map(|url| (game.id.clone(), url.clone()))
             })
             .collect();
-        self.game_images.retain(|id, value| {
-            current
-                .get(id)
-                .is_some_and(|url| url.as_str() == value.0.as_str())
+        let history_current: HashMap<String, String> = self
+            .store
+            .notifications_history
+            .iter()
+            .filter_map(|record| {
+                record
+                    .image_url
+                    .as_ref()
+                    .map(|url| (history_image_key(record.id), url.clone()))
+            })
+            .collect();
+        let matches = |map: &HashMap<String, String>, id: &str, url: &str| {
+            map.get(id).is_some_and(|current_url| current_url == url)
+        };
+        self.game_images
+            .retain(|id, value| matches(&current, id, &value.0));
+        self.history_images
+            .retain(|id, value| matches(&history_current, id, &value.0));
+        self.game_image_pending
+            .retain(|id, url| matches(&current, id, url) || matches(&history_current, id, url));
+        self.game_image_queue
+            .retain(|(id, url)| matches(&current, id, url) || matches(&history_current, id, url));
+        self.game_image_failed.retain(|url| {
+            current.values().any(|current_url| current_url == url)
+                || history_current
+                    .values()
+                    .any(|current_url| current_url == url)
         });
-        self.game_image_pending.retain(|id, url| {
-            current
-                .get(id)
-                .is_some_and(|current_url| current_url.as_str() == url.as_str())
-        });
-        self.game_image_queue.retain(|entry| {
-            current
-                .get(&entry.0)
-                .is_some_and(|current_url| current_url.as_str() == entry.1.as_str())
-        });
-        self.game_image_failed
-            .retain(|url| current.values().any(|current_url| current_url == url));
     }
 
     fn dispatch_free_game_alerts(&mut self, ctx: &Context, alerts: Vec<FreeGame>) {
@@ -2241,7 +2307,7 @@ impl eframe::App for RemindersApp {
 impl RemindersApp {
     fn sidebar(&mut self, ui: &mut Ui) {
         let tr = self.tr();
-        // Marca do app
+        // Marca do app + botão de configurações (engrenagem) no canto superior.
         ui.horizontal(|ui| {
             if let Some(texture) = self.icon_texture.clone() {
                 widgets::app_mark(ui, &texture, 42.0);
@@ -2259,6 +2325,15 @@ impl RemindersApp {
                         .font(theme::regular(12.0))
                         .color(theme::p().muted),
                 );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if widgets::icon_button(ui, "⚙", ButtonKind::Secondary, 34.0)
+                    .on_hover_text(tr.settings)
+                    .clicked()
+                {
+                    self.settings_open = true;
+                    self.settings_tab = SettingsTab::All;
+                }
             });
         });
 
@@ -2289,16 +2364,15 @@ impl RemindersApp {
         ui.add_space(6.0);
 
         let calendar_active = matches!(self.view, View::Calendar | View::Events | View::Calendars);
-        let nav_height = (ui.available_height() - 140.0).max(120.0);
+        let nav_height = (ui.available_height() - 70.0).max(120.0);
         ScrollArea::vertical()
             .id_salt("sidebar-nav")
             .max_height(nav_height)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 1.5;
+                ui.spacing_mut().item_spacing.y = 4.0;
                 if widgets::nav_section(
                     ui,
-                    Some("📅"),
                     tr.section_calendar,
                     self.calendar_expanded,
                     calendar_active,
@@ -2353,7 +2427,6 @@ impl RemindersApp {
                 let reminders_active = self.view == View::Reminders;
                 if widgets::nav_section(
                     ui,
-                    Some("🔔"),
                     tr.section_reminders,
                     self.reminders_expanded,
                     reminders_active,
@@ -2387,21 +2460,6 @@ impl RemindersApp {
                             self.filter = filter;
                         }
                     }
-                    if self.view == View::Reminders {
-                        ui.add_space(3.0);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.search)
-                                .hint_text(
-                                    RichText::new(tr.search_hint)
-                                        .font(theme::regular(13.5))
-                                        .color(theme::p().faint),
-                                )
-                                .font(theme::regular(13.5))
-                                .text_color(theme::p().text)
-                                .desired_width(f32::INFINITY)
-                                .frame(widgets::input_frame()),
-                        );
-                    }
                 }
 
                 ui.add_space(3.0);
@@ -2409,7 +2467,6 @@ impl RemindersApp {
                 let free_games_active = self.view == View::FreeGames;
                 if widgets::nav_section(
                     ui,
-                    Some("🎁"),
                     tr.section_free_games,
                     self.free_games_expanded,
                     free_games_active,
@@ -2442,7 +2499,6 @@ impl RemindersApp {
                 let history_active = self.view == View::History;
                 if widgets::nav_section(
                     ui,
-                    None,
                     tr.section_history,
                     self.history_expanded,
                     history_active,
@@ -2477,17 +2533,6 @@ impl RemindersApp {
                 .font(theme::regular(11.5))
                 .color(theme::p().faint),
             );
-            ui.add_space(4.0);
-            if widgets::side_button(ui, Some("⚙"), tr.settings, false).clicked() {
-                self.settings_open = true;
-                self.settings_tab = SettingsTab::All;
-            }
-            if widgets::side_button(ui, None, tr.import_backup, false).clicked() {
-                self.begin_import();
-            }
-            if widgets::side_button(ui, None, tr.export_backup, false).clicked() {
-                self.begin_export();
-            }
             ui.add_space(2.0);
             ui.separator();
         });
@@ -2568,6 +2613,24 @@ impl RemindersApp {
                 );
             });
         });
+
+        // Busca dentro da área principal, disponível em todos os filtros
+        // (All, Overdue, Active e Paused).
+        if total > 0 {
+            ui.add_space(12.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text(
+                        RichText::new(format!("🔍  {}", tr.search_hint))
+                            .font(theme::regular(13.5))
+                            .color(theme::p().faint),
+                    )
+                    .font(theme::regular(13.5))
+                    .text_color(theme::p().text)
+                    .desired_width(f32::INFINITY)
+                    .frame(widgets::input_frame()),
+            );
+        }
 
         ui.add_space(16.0);
 
@@ -3773,7 +3836,7 @@ impl RemindersApp {
         }
     }
 
-    fn history_view(&mut self, ui: &mut Ui, _ctx: &Context) {
+    fn history_view(&mut self, ui: &mut Ui, ctx: &Context) {
         let tr = self.tr();
         let date_format = self.store.settings.date_format;
         let time_format = self.store.settings.time_format;
@@ -3878,10 +3941,10 @@ impl RemindersApp {
 
         let now = Utc::now();
         let today = now.with_timezone(&Local).date_naive();
-        let records: Vec<&NotificationRecord> = {
+        let records: Vec<NotificationRecord> = {
             let kind_filter = self.history_kind;
             let date_filter = self.history_date;
-            let mut list: Vec<&NotificationRecord> = self
+            let mut list: Vec<NotificationRecord> = self
                 .store
                 .notifications_history
                 .iter()
@@ -3903,6 +3966,7 @@ impl RemindersApp {
                         HistoryDateFilter::ThisYear => local.year() == today.year(),
                     }
                 })
+                .cloned()
                 .collect();
             list.sort_by(|a, b| b.occurred_at.cmp(&a.occurred_at));
             list
@@ -3972,6 +4036,27 @@ impl RemindersApp {
                                 theme::alpha(theme::p().success, 90),
                             ),
                         };
+                        let texture = match record.kind {
+                            NotificationKind::FreeGame => {
+                                if let Some(url) = record.image_url.as_deref() {
+                                    if freegames::is_safe_http_url(url) {
+                                        self.request_history_image(ctx, record.id, url);
+                                        self.history_images
+                                            .get(&history_image_key(record.id))
+                                            .map(|(_, texture)| texture.clone())
+                                    } else {
+                                        None
+                                    }
+                                } else {
+                                    None
+                                }
+                            }
+                            NotificationKind::Calendar => record
+                                .image_url
+                                .as_deref()
+                                .and_then(|url| self.texture_for_image(ctx, url)),
+                            NotificationKind::Reminder => None,
+                        };
                         egui::Frame::new()
                             .fill(theme::p().surface)
                             .corner_radius(theme::rounded(14))
@@ -3979,68 +4064,80 @@ impl RemindersApp {
                             .stroke(Stroke::new(1.0, theme::p().border))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                ui.vertical(|ui| {
-                                    widgets::category_chip(
+                                ui.horizontal_top(|ui| {
+                                    notification_thumb_ui(
                                         ui,
-                                        &format!(
-                                            "{glyph}  {}",
-                                            tr.notification_kind_label(record.kind)
-                                        ),
+                                        texture.as_ref(),
+                                        glyph,
                                         fg,
                                         bg,
-                                        Some(stroke_color),
+                                        vec2(124.0, 86.0),
                                     );
-                                    ui.add_space(6.0);
-                                    ui.add(
-                                        Label::new(
-                                            RichText::new(&record.title)
-                                                .font(theme::semibold(14.5))
-                                                .color(theme::p().text),
-                                        )
-                                        .wrap(),
-                                    );
-                                    ui.add_space(2.0);
-                                    ui.label(
-                                        RichText::new(tr.format_local_full_with(
-                                            record.occurred_at,
-                                            date_format,
-                                            time_format,
-                                        ))
-                                        .font(theme::regular(12.0))
-                                        .color(theme::p().muted),
-                                    );
-                                    if !record.body.trim().is_empty() {
-                                        ui.add_space(5.0);
+                                    ui.add_space(12.0);
+                                    ui.vertical(|ui| {
+                                        ui.set_width(ui.available_width());
+                                        widgets::category_chip(
+                                            ui,
+                                            &format!(
+                                                "{glyph}  {}",
+                                                tr.notification_kind_label(record.kind)
+                                            ),
+                                            fg,
+                                            bg,
+                                            Some(stroke_color),
+                                        );
+                                        ui.add_space(6.0);
                                         ui.add(
                                             Label::new(
-                                                RichText::new(&record.body)
-                                                    .font(theme::regular(13.0))
-                                                    .color(theme::p().text_soft),
+                                                RichText::new(&record.title)
+                                                    .font(theme::semibold(14.5))
+                                                    .color(theme::p().text),
                                             )
                                             .wrap(),
                                         );
-                                    }
-                                    if let Some(link) = record
-                                        .link
-                                        .as_deref()
-                                        .map(str::trim)
-                                        .filter(|link| !link.is_empty())
-                                    {
-                                        ui.add_space(6.0);
-                                        let shown = display_link(link);
-                                        if widgets::chip_link(
-                                            ui,
-                                            &format!("🔗  {shown}"),
-                                            theme::p().cyan,
-                                            theme::cyan_soft(),
-                                            theme::alpha(theme::p().cyan, 54),
-                                        )
-                                        .on_hover_text(tr.open_link_hint)
-                                        .clicked()
-                                        {
-                                            open_link = Some(link.to_string());
+                                        ui.add_space(2.0);
+                                        ui.label(
+                                            RichText::new(tr.format_local_full_with(
+                                                record.occurred_at,
+                                                date_format,
+                                                time_format,
+                                            ))
+                                            .font(theme::regular(12.0))
+                                            .color(theme::p().muted),
+                                        );
+                                        if !record.body.trim().is_empty() {
+                                            ui.add_space(5.0);
+                                            ui.add(
+                                                Label::new(
+                                                    RichText::new(&record.body)
+                                                        .font(theme::regular(13.0))
+                                                        .color(theme::p().text_soft),
+                                                )
+                                                .wrap(),
+                                            );
                                         }
-                                    }
+                                        if let Some(link) = record
+                                            .link
+                                            .as_deref()
+                                            .map(str::trim)
+                                            .filter(|link| !link.is_empty())
+                                        {
+                                            ui.add_space(6.0);
+                                            let shown = display_link(link);
+                                            if widgets::chip_link(
+                                                ui,
+                                                &format!("🔗  {shown}"),
+                                                theme::p().cyan,
+                                                theme::cyan_soft(),
+                                                theme::alpha(theme::p().cyan, 54),
+                                            )
+                                            .on_hover_text(tr.open_link_hint)
+                                            .clicked()
+                                            {
+                                                open_link = Some(link.to_string());
+                                            }
+                                        }
+                                    });
                                 });
                             });
                         ui.add_space(8.0);
@@ -4320,7 +4417,7 @@ impl RemindersApp {
                             ui.label(
                                 RichText::new(tr.free_games_upcoming_section)
                                     .font(theme::semibold(11.5))
-                                    .color(theme::p().accent_hover),
+                                    .color(theme::p().text_soft),
                             );
                             ui.add_space(6.0);
                             ui.label(
@@ -5977,8 +6074,17 @@ impl RemindersApp {
                 ui.set_width(480.0);
                 if let Some(texture) = &texture {
                     draw_cover_image(ui, texture, vec2(432.0, 220.0));
-                    ui.add_space(12.0);
+                } else {
+                    notification_thumb_ui(
+                        ui,
+                        None,
+                        "📅",
+                        theme::p().accent_hover,
+                        theme::accent_soft(),
+                        vec2(432.0, 140.0),
+                    );
                 }
+                ui.add_space(12.0);
                 widgets::category_chip(
                     ui,
                     &format!("📅  {}", tr.notify_category_calendar),
@@ -6088,6 +6194,15 @@ impl RemindersApp {
             .backdrop_color(theme::p().backdrop)
             .show(ctx, |ui| {
                 ui.set_width(480.0);
+                notification_thumb_ui(
+                    ui,
+                    None,
+                    "⏰",
+                    theme::p().warning,
+                    theme::alpha(theme::p().warning, 34),
+                    vec2(432.0, 140.0),
+                );
+                ui.add_space(12.0);
                 widgets::category_chip(
                     ui,
                     &format!("⏰  {}", tr.notify_category_reminder),
@@ -6238,15 +6353,13 @@ impl RemindersApp {
             .backdrop_color(theme::p().backdrop)
             .show(ctx, |ui| {
                 ui.set_width(480.0);
-                if game.image_url.is_some() {
-                    free_game_cover_ui(
-                        ui,
-                        cover.as_ref(),
-                        Vec2::new(ui.available_width(), GAME_POPUP_IMAGE_H),
-                        12,
-                    );
-                    ui.add_space(14.0);
-                }
+                free_game_cover_ui(
+                    ui,
+                    cover.as_ref(),
+                    Vec2::new(ui.available_width(), GAME_POPUP_IMAGE_H),
+                    12,
+                );
+                ui.add_space(14.0);
                 widgets::category_chip(
                     ui,
                     &tr.free_game_category_title(),
@@ -7530,6 +7643,10 @@ fn month_year_button(
     response
 }
 
+fn history_image_key(id: Uuid) -> String {
+    format!("history-{id}")
+}
+
 fn free_game_kind_label(tr: &Tr, game: &FreeGame) -> &'static str {
     if game.key_giveaway {
         tr.free_games_kind_key
@@ -7553,19 +7670,12 @@ fn free_game_card_ui(
 ) -> bool {
     let mut open_clicked = false;
     let fill = if upcoming {
-        theme::blend(
-            theme::p().surface,
-            theme::p().accent,
-            if theme::p().dark { 0.16 } else { 0.09 },
-        )
+        theme::p().chip_selected_bg
     } else {
         theme::p().surface
     };
     let stroke = if upcoming {
-        Stroke::new(
-            1.5,
-            theme::alpha(theme::p().accent, if theme::p().dark { 175 } else { 145 }),
-        )
+        Stroke::new(1.5, theme::p().border_strong)
     } else {
         Stroke::new(1.0, theme::p().border)
     };
@@ -7681,7 +7791,7 @@ fn free_game_card_ui(
                                     tr.free_games_starts_label,
                                     tr.format_local_full_with(start, date_format, time_format)
                                 ),
-                                theme::p().accent_hover,
+                                theme::p().text_soft,
                                 theme::p().surface_2,
                                 Some(theme::p().border),
                             );
@@ -7694,7 +7804,7 @@ fn free_game_card_ui(
                                     tr.free_games_ends_label,
                                     tr.format_local_full_with(end, date_format, time_format)
                                 ),
-                                theme::p().accent_hover,
+                                theme::p().text_soft,
                                 theme::p().surface_2,
                                 Some(theme::p().border),
                             );
@@ -8012,6 +8122,69 @@ fn draw_icon(ui: &mut Ui, texture: &TextureHandle, size: f32) -> egui::Response 
         Color32::WHITE,
     );
     response
+}
+
+/// Miniatura de um registro de notificação (capa do jogo, imagem do evento ou
+/// um cartão ilustrado com o ícone da categoria).
+fn notification_thumb_ui(
+    ui: &mut Ui,
+    texture: Option<&TextureHandle>,
+    glyph: &str,
+    fg: Color32,
+    bg: Color32,
+    size: Vec2,
+) -> egui::Response {
+    if let Some(texture) = texture {
+        let tex_size = texture.resolution_vec2();
+        let uv = if tex_size.x > 0.0 && tex_size.y > 0.0 {
+            let scale = (size.x / tex_size.x).max(size.y / tex_size.y);
+            let uv_w = (size.x / (tex_size.x * scale)).min(1.0);
+            let uv_h = (size.y / (tex_size.y * scale)).min(1.0);
+            let half_w = uv_w * 0.5;
+            let half_h = uv_h * 0.5;
+            Rect::from_min_max(
+                pos2(0.5 - half_w, 0.5 - half_h),
+                pos2(0.5 + half_w, 0.5 + half_h),
+            )
+        } else {
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))
+        };
+        let response = ui.add(
+            egui::Image::from_texture((texture.id(), size))
+                .fit_to_exact_size(size)
+                .maintain_aspect_ratio(false)
+                .uv(uv)
+                .corner_radius(theme::rounded(10))
+                .bg_fill(theme::p().surface_2),
+        );
+        ui.painter().rect_stroke(
+            response.rect,
+            theme::rounded(10),
+            Stroke::new(1.0, theme::p().border),
+            egui::StrokeKind::Inside,
+        );
+        response
+    } else {
+        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+        let painter = ui.painter();
+        painter.rect_filled(rect, theme::rounded(10), bg);
+        let ring = (size.y * 0.30).min(34.0);
+        painter.circle_stroke(rect.center(), ring, Stroke::new(1.0, theme::alpha(fg, 60)));
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            glyph,
+            theme::bold((size.y * 0.38).max(18.0)),
+            fg,
+        );
+        painter.rect_stroke(
+            rect,
+            theme::rounded(10),
+            Stroke::new(1.0, theme::alpha(fg, 80)),
+            egui::StrokeKind::Inside,
+        );
+        response
+    }
 }
 
 /// Desenha uma capa de jogo com corte "cover" e cantos arredondados.

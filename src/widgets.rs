@@ -249,71 +249,33 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, kind: ButtonKind, size: f32) -> Res
 // Navegação lateral
 // ---------------------------------------------------------------------------
 
-/// Cabeçalho de grupo da navegação lateral, com seta de expandir/recolher.
-pub fn nav_section(
-    ui: &mut Ui,
-    glyph: Option<&str>,
-    label: &str,
-    expanded: bool,
-    active: bool,
-) -> Response {
-    let height = 28.0;
+/// Cabeçalho de grupo da navegação lateral, com seta de expandir/recolher
+/// à esquerda (no lugar onde ficavam os ícones).
+pub fn nav_section(ui: &mut Ui, label: &str, expanded: bool, active: bool) -> Response {
+    let height = 30.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
         ui.ctx()
             .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
     let painter = ui.painter().clone();
-    let radius = theme::rounded(8);
-    if hover_t > 0.0 || active {
-        painter.rect_filled(
-            rect,
-            radius,
-            if active {
-                theme::alpha(theme::p().accent, (34.0 * hover_t.max(0.6)) as u8)
-            } else {
-                theme::alpha(theme::p().surface_3, (255.0 * hover_t) as u8)
-            },
-        );
-    }
-    let fg = if active {
-        theme::p().accent_hover
+    let palette = theme::p();
+    let radius = theme::rounded(9);
+    let base = if active {
+        palette.nav_active_bg
     } else {
-        theme::p().muted
+        palette.nav_bg
     };
-    let mut text_x = rect.left() + 12.0;
-    if let Some(glyph) = glyph {
-        let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(14.0), fg);
-        painter.galley(
-            pos2(rect.left() + 8.0, rect.center().y - icon.size().y / 2.0),
-            icon,
-            fg,
-        );
-        text_x = rect.left() + 30.0;
-    }
-    let text = painter.layout_no_wrap(label.to_string(), theme::semibold(12.0), fg);
-    painter.galley(
-        pos2(text_x, rect.center().y - text.size().y / 2.0),
-        text,
-        fg,
-    );
+    let fill = theme::blend(base, palette.nav_hover, hover_t);
+    painter.rect_filled(rect, radius, fill);
 
-    // Seta alinhada à direita, dentro de um pequeno selo, para deixar claro
-    // que a seção pode ser expandida ou recolhida.
-    let arrow_fg = if active {
-        theme::p().accent_hover
+    let fg = if active {
+        palette.text
     } else {
-        theme::p().text_soft
+        palette.text_soft
     };
-    let badge =
-        Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
-    let badge_bg = if active {
-        theme::alpha(theme::p().accent, 40)
-    } else {
-        theme::p().surface_2
-    };
-    painter.rect_filled(badge, theme::rounded(6), badge_bg);
-    let center = badge.center();
+    let arrow_fg = if active { palette.text } else { palette.muted };
+    let center = pos2(rect.left() + 18.0, rect.center().y);
     let chevron = Stroke::new(1.8, arrow_fg);
     if expanded {
         painter.line_segment(
@@ -346,6 +308,13 @@ pub fn nav_section(
             chevron,
         );
     }
+
+    let text = painter.layout_no_wrap(label.to_string(), theme::semibold(12.0), fg);
+    painter.galley(
+        pos2(rect.left() + 34.0, rect.center().y - text.size().y / 2.0),
+        text,
+        fg,
+    );
 
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let owned = label.to_string();
@@ -380,35 +349,27 @@ fn nav_item_indented(
             .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
 
     let painter = ui.painter().clone();
-    let radius = theme::rounded(10);
-    if selected {
-        painter.rect_filled(rect, radius, theme::p().selected_bg);
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(1.0, theme::p().selected_border),
-            StrokeKind::Inside,
-        );
-    } else if hover_t > 0.0 {
-        painter.rect_filled(
-            rect,
-            radius,
-            theme::alpha(theme::p().surface_3, (255.0 * hover_t) as u8),
-        );
-    }
+    let palette = theme::p();
+    let radius = theme::rounded(9);
+    let fill = if selected {
+        theme::blend(palette.selected_bg, palette.nav_hover, hover_t * 0.45)
+    } else {
+        theme::blend(palette.nav_bg, palette.nav_hover, hover_t)
+    };
+    painter.rect_filled(rect, radius, fill);
 
     let fg = if selected {
-        theme::p().selected_fg
+        palette.selected_fg
     } else if danger {
-        theme::p().danger
+        palette.danger
     } else {
-        theme::p().text
+        palette.text_soft
     };
 
     let font = if selected {
-        theme::semibold(14.0)
+        theme::semibold(13.5)
     } else {
-        theme::medium(14.0)
+        theme::medium(13.5)
     };
     let text = painter.layout_no_wrap(label.to_string(), font, fg);
     painter.galley(
@@ -422,18 +383,18 @@ fn nav_item_indented(
 
     if let Some(n) = count {
         let badge_fg = if selected {
-            theme::p().selected_badge_fg
+            palette.selected_badge_fg
         } else if danger {
-            theme::p().danger
+            palette.danger
         } else {
-            theme::p().muted
+            palette.muted
         };
         let badge_bg = if selected {
-            theme::p().selected_badge_bg
+            palette.selected_badge_bg
         } else if danger {
-            theme::alpha(theme::p().danger, 36)
+            theme::alpha(palette.danger, 36)
         } else {
-            theme::p().surface_2
+            palette.surface_3
         };
         let count_text = n.to_string();
         let measured = painter.layout_no_wrap(count_text.clone(), theme::semibold(11.5), badge_fg);
@@ -458,60 +419,6 @@ fn nav_item_indented(
         );
     }
 
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    let owned = label.to_string();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, owned.clone()));
-    response
-}
-
-/// Botão de rodapé da barra lateral (alinhado à esquerda).
-pub fn side_button(ui: &mut Ui, glyph: Option<&str>, label: &str, danger: bool) -> Response {
-    let height = 32.0;
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
-    let hover_t =
-        ui.ctx()
-            .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
-    let painter = ui.painter().clone();
-    let radius = theme::rounded(9);
-    if hover_t > 0.0 {
-        let hover = if danger {
-            theme::alpha(theme::p().danger, 30)
-        } else {
-            theme::p().surface_3
-        };
-        painter.rect_filled(rect, radius, theme::alpha(hover, (255.0 * hover_t) as u8));
-    }
-    let fg = if danger {
-        theme::p().danger
-    } else if response.hovered() {
-        theme::p().text
-    } else {
-        theme::p().text_soft
-    };
-    let icon_fg = if danger {
-        theme::p().danger
-    } else if response.hovered() {
-        theme::p().accent_hover
-    } else {
-        theme::p().text_soft
-    };
-    let mut text_x = rect.left() + 12.0;
-    if let Some(glyph) = glyph {
-        let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(15.0), icon_fg);
-        painter.galley(
-            pos2(rect.left() + 10.0, rect.center().y - icon.size().y / 2.0),
-            icon,
-            icon_fg,
-        );
-        text_x = rect.left() + 34.0;
-    }
-    let text = painter.layout_no_wrap(label.to_string(), theme::medium(13.5), fg);
-    painter.galley(
-        pos2(text_x, rect.center().y - text.size().y / 2.0),
-        text,
-        fg,
-    );
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let owned = label.to_string();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, owned.clone()));
@@ -630,16 +537,17 @@ pub fn chip_link(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, hover_bg: Co
 }
 
 /// Chip clicável com estado selecionado (abas, filtros e lojas).
+/// O selecionado usa preto (tema escuro) ou cinza (tema claro), sem azul.
 pub fn selectable_chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
     if selected {
         chip_core_with_font(
             ui,
             text,
-            theme::WHITE,
-            theme::p().accent,
+            theme::p().chip_selected_fg,
+            theme::p().chip_selected_bg,
             None,
             true,
-            theme::p().accent_hover,
+            theme::p().chip_selected_hover,
             theme::semibold(12.0),
         )
     } else {

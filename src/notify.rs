@@ -484,10 +484,14 @@ mod windows_toast {
     /// O Windows não carrega imagens remotas em notificações de apps sem
     /// identidade de pacote; com um arquivo local a imagem do jogo aparece.
     fn local_image_src(url: &str) -> Option<String> {
-        if !crate::freegames::is_safe_http_url(url) {
-            return None;
-        }
-        let bytes = crate::freegames::fetch_image(url).ok()?;
+        let bytes = if url.trim_start().starts_with("data:image/") {
+            crate::calendar::decode_data_url(url)?
+        } else {
+            if !crate::freegames::is_safe_http_url(url) {
+                return None;
+            }
+            crate::freegames::fetch_image(url).ok()?
+        };
         let ext = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
             "png"
         } else if bytes.starts_with(&[0xFF, 0xD8]) {
