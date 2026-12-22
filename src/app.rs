@@ -2326,15 +2326,6 @@ impl RemindersApp {
                         .color(theme::p().muted),
                 );
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button(ui, "⚙", ButtonKind::Secondary, 34.0)
-                    .on_hover_text(tr.settings)
-                    .clicked()
-                {
-                    self.settings_open = true;
-                    self.settings_tab = SettingsTab::All;
-                }
-            });
         });
 
         ui.add_space(8.0);
@@ -2370,169 +2361,183 @@ impl RemindersApp {
             .max_height(nav_height)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                if widgets::nav_section(
-                    ui,
-                    tr.section_calendar,
-                    self.calendar_expanded,
-                    calendar_active,
-                )
-                .clicked()
-                {
-                    self.calendar_expanded = !self.calendar_expanded;
-                }
-                if self.calendar_expanded {
-                    if widgets::nav_sub_item(
+                ui.spacing_mut().item_spacing.y = 8.0;
+                widgets::nav_group(ui, |ui| {
+                    if widgets::nav_section(
                         ui,
-                        tr.nav_month,
-                        None,
-                        self.view == View::Calendar,
-                        false,
+                        tr.section_calendar,
+                        self.calendar_expanded,
+                        calendar_active,
                     )
                     .clicked()
                     {
-                        self.view = View::Calendar;
+                        self.calendar_expanded = !self.calendar_expanded;
                     }
-                    if widgets::nav_sub_item(
-                        ui,
-                        tr.nav_events,
-                        Some(self.store.calendar_events.len()),
-                        self.view == View::Events,
-                        false,
-                    )
-                    .clicked()
-                    {
-                        self.view = View::Events;
-                    }
-                    let active_packs = self
-                        .builtin_packs
-                        .iter()
-                        .filter(|pack| calendar::pack_active(&self.store.calendar_events, pack.id))
-                        .count();
-                    if widgets::nav_sub_item(
-                        ui,
-                        tr.nav_calendars,
-                        Some(active_packs),
-                        self.view == View::Calendars,
-                        false,
-                    )
-                    .clicked()
-                    {
-                        self.view = View::Calendars;
-                    }
-                }
-
-                ui.add_space(3.0);
-
-                let reminders_active = self.view == View::Reminders;
-                if widgets::nav_section(
-                    ui,
-                    tr.section_reminders,
-                    self.reminders_expanded,
-                    reminders_active,
-                )
-                .clicked()
-                {
-                    self.reminders_expanded = !self.reminders_expanded;
-                }
-                if self.reminders_expanded {
-                    let now = self.now;
-                    let due_count = self.store.due_count(now);
-                    let entries = [
-                        (Filter::All, self.store.reminders.len()),
-                        (Filter::Due, due_count),
-                        (Filter::Active, self.store.active_count()),
-                        (Filter::Paused, self.store.paused_count()),
-                    ];
-                    for (filter, count) in entries {
-                        let danger = filter == Filter::Due && due_count > 0;
-                        let selected = self.view == View::Reminders && self.filter == filter;
+                    if self.calendar_expanded {
                         if widgets::nav_sub_item(
                             ui,
-                            filter.label(tr),
-                            Some(count),
-                            selected,
-                            danger,
+                            tr.nav_month,
+                            None,
+                            self.view == View::Calendar,
+                            false,
                         )
                         .clicked()
                         {
-                            self.view = View::Reminders;
-                            self.filter = filter;
+                            self.view = View::Calendar;
+                        }
+                        if widgets::nav_sub_item(
+                            ui,
+                            tr.nav_events,
+                            Some(self.store.calendar_events.len()),
+                            self.view == View::Events,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            self.view = View::Events;
+                        }
+                        let active_packs = self
+                            .builtin_packs
+                            .iter()
+                            .filter(|pack| {
+                                calendar::pack_active(&self.store.calendar_events, pack.id)
+                            })
+                            .count();
+                        if widgets::nav_sub_item(
+                            ui,
+                            tr.nav_calendars,
+                            Some(active_packs),
+                            self.view == View::Calendars,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            self.view = View::Calendars;
                         }
                     }
-                }
+                });
 
-                ui.add_space(3.0);
-
-                let free_games_active = self.view == View::FreeGames;
-                if widgets::nav_section(
-                    ui,
-                    tr.section_free_games,
-                    self.free_games_expanded,
-                    free_games_active,
-                )
-                .clicked()
-                {
-                    self.free_games_expanded = !self.free_games_expanded;
-                }
-                if self.free_games_expanded {
-                    let active_offers = self
-                        .free_games
-                        .iter()
-                        .filter(|game| game.is_active(self.now))
-                        .count();
-                    if widgets::nav_sub_item(
+                widgets::nav_group(ui, |ui| {
+                    let reminders_active = self.view == View::Reminders;
+                    if widgets::nav_section(
                         ui,
-                        tr.nav_free_games,
-                        Some(active_offers),
-                        self.view == View::FreeGames,
-                        false,
+                        tr.section_reminders,
+                        self.reminders_expanded,
+                        reminders_active,
                     )
                     .clicked()
                     {
-                        self.view = View::FreeGames;
+                        self.reminders_expanded = !self.reminders_expanded;
                     }
-                }
+                    if self.reminders_expanded {
+                        let now = self.now;
+                        let due_count = self.store.due_count(now);
+                        let entries = [
+                            (Filter::All, self.store.reminders.len()),
+                            (Filter::Due, due_count),
+                            (Filter::Active, self.store.active_count()),
+                            (Filter::Paused, self.store.paused_count()),
+                        ];
+                        for (filter, count) in entries {
+                            let danger = filter == Filter::Due && due_count > 0;
+                            let selected = self.view == View::Reminders && self.filter == filter;
+                            if widgets::nav_sub_item(
+                                ui,
+                                filter.label(tr),
+                                Some(count),
+                                selected,
+                                danger,
+                            )
+                            .clicked()
+                            {
+                                self.view = View::Reminders;
+                                self.filter = filter;
+                            }
+                        }
+                    }
+                });
 
-                ui.add_space(3.0);
-
-                let history_active = self.view == View::History;
-                if widgets::nav_section(
-                    ui,
-                    tr.section_history,
-                    self.history_expanded,
-                    history_active,
-                )
-                .clicked()
-                {
-                    self.history_expanded = !self.history_expanded;
-                }
-                if self.history_expanded
-                    && widgets::nav_sub_item(
+                widgets::nav_group(ui, |ui| {
+                    let free_games_active = self.view == View::FreeGames;
+                    if widgets::nav_section(
                         ui,
-                        tr.nav_history,
-                        Some(self.store.notifications_history.len()),
-                        history_active,
-                        false,
+                        tr.section_free_games,
+                        self.free_games_expanded,
+                        free_games_active,
                     )
                     .clicked()
-                {
-                    self.view = View::History;
-                }
+                    {
+                        self.free_games_expanded = !self.free_games_expanded;
+                    }
+                    if self.free_games_expanded {
+                        let active_offers = self
+                            .free_games
+                            .iter()
+                            .filter(|game| game.is_active(self.now))
+                            .count();
+                        if widgets::nav_sub_item(
+                            ui,
+                            tr.nav_free_games,
+                            Some(active_offers),
+                            self.view == View::FreeGames,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            self.view = View::FreeGames;
+                        }
+                    }
+                });
+
+                widgets::nav_group(ui, |ui| {
+                    let history_active = self.view == View::History;
+                    if widgets::nav_section(
+                        ui,
+                        tr.section_history,
+                        self.history_expanded,
+                        history_active,
+                    )
+                    .clicked()
+                    {
+                        self.history_expanded = !self.history_expanded;
+                    }
+                    if self.history_expanded
+                        && widgets::nav_sub_item(
+                            ui,
+                            tr.nav_history,
+                            Some(self.store.notifications_history.len()),
+                            history_active,
+                            false,
+                        )
+                        .clicked()
+                    {
+                        self.view = View::History;
+                    }
+                });
             });
 
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = 6.0;
             ui.add_space(2.0);
-            ui.label(
-                RichText::new(format!(
-                    "v{}  •  {}",
-                    storage::APP_VERSION,
-                    tr.license_short
-                ))
-                .font(theme::regular(11.5))
-                .color(theme::p().faint),
-            );
+            ui.horizontal(|ui| {
+                if widgets::icon_button(ui, "⚙", ButtonKind::Secondary, 32.0)
+                    .on_hover_text(tr.settings)
+                    .clicked()
+                {
+                    self.settings_open = true;
+                    self.settings_tab = SettingsTab::All;
+                }
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(format!(
+                        "v{}  •  {}",
+                        storage::APP_VERSION,
+                        tr.license_short
+                    ))
+                    .font(theme::regular(11.5))
+                    .color(theme::p().faint),
+                );
+            });
             ui.add_space(2.0);
             ui.separator();
         });
@@ -4076,12 +4081,18 @@ impl RemindersApp {
                                     ui.add_space(12.0);
                                     ui.vertical(|ui| {
                                         ui.set_width(ui.available_width());
+                                        let chip_label =
+                                            if record.kind == NotificationKind::FreeGame {
+                                                tr.notification_kind_label(record.kind).to_string()
+                                            } else {
+                                                format!(
+                                                    "{glyph}  {}",
+                                                    tr.notification_kind_label(record.kind)
+                                                )
+                                            };
                                         widgets::category_chip(
                                             ui,
-                                            &format!(
-                                                "{glyph}  {}",
-                                                tr.notification_kind_label(record.kind)
-                                            ),
+                                            &chip_label,
                                             fg,
                                             bg,
                                             Some(stroke_color),
@@ -6386,7 +6397,7 @@ impl RemindersApp {
                     );
                     widgets::chip(
                         ui,
-                        &format!("🆓  {}", tr.free_games_free_label),
+                        tr.free_games_free_label,
                         theme::WHITE,
                         theme::p().success_pressed,
                         None,
@@ -6705,20 +6716,9 @@ impl RemindersApp {
                                                 (*value, label)
                                             })
                                             .collect();
-                                    ui.horizontal_wrapped(|ui| {
-                                        for (value, label) in date_options {
-                                            if widgets::selectable_chip(
-                                                ui,
-                                                label,
-                                                date_format == value,
-                                            )
-                                            .clicked()
-                                            {
-                                                date_format = value;
-                                                new_date_format = Some(value);
-                                            }
-                                        }
-                                    });
+                                    if widgets::segmented(ui, &date_options, &mut date_format) {
+                                        new_date_format = Some(date_format);
+                                    }
                                     ui.add_space(14.0);
                                     ui.label(
                                         RichText::new(tr.time_format_title)
@@ -7708,7 +7708,7 @@ fn free_game_card_ui(
                         );
                         widgets::chip(
                             ui,
-                            &format!("🆓  {}", tr.free_games_free_label),
+                            tr.free_games_free_label,
                             theme::WHITE,
                             theme::p().success_pressed,
                             None,

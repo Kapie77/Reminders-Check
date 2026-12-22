@@ -249,6 +249,23 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, kind: ButtonKind, size: f32) -> Res
 // Navegação lateral
 // ---------------------------------------------------------------------------
 
+/// Caixa de grupo da navegação lateral: agrupa o cabeçalho da seção e seus
+/// subitens dentro de um único cartão.
+pub fn nav_group<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let palette = theme::p();
+    Frame::new()
+        .fill(palette.nav_bg)
+        .corner_radius(theme::rounded(11))
+        .inner_margin(Margin::symmetric(6, 5))
+        .stroke(Stroke::new(1.0, palette.border))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 2.0;
+            add_contents(ui)
+        })
+        .inner
+}
+
 /// Cabeçalho de grupo da navegação lateral, com seta de expandir/recolher
 /// à esquerda (no lugar onde ficavam os ícones).
 pub fn nav_section(ui: &mut Ui, label: &str, expanded: bool, active: bool) -> Response {
@@ -261,12 +278,11 @@ pub fn nav_section(ui: &mut Ui, label: &str, expanded: bool, active: bool) -> Re
     let painter = ui.painter().clone();
     let palette = theme::p();
     let radius = theme::rounded(9);
-    let base = if active {
-        palette.nav_active_bg
+    let fill = if active && !expanded {
+        theme::blend(palette.nav_active_bg, palette.nav_hover, hover_t)
     } else {
-        palette.nav_bg
+        theme::blend(palette.nav_bg, palette.nav_hover, hover_t)
     };
-    let fill = theme::blend(base, palette.nav_hover, hover_t);
     painter.rect_filled(rect, radius, fill);
 
     let fg = if active {
@@ -330,7 +346,7 @@ pub fn nav_sub_item(
     selected: bool,
     danger: bool,
 ) -> Response {
-    nav_item_indented(ui, label, count, selected, danger, 10.0)
+    nav_item_indented(ui, label, count, selected, danger, 22.0)
 }
 
 fn nav_item_indented(
