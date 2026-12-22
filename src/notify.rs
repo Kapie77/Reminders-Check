@@ -3,6 +3,7 @@
 //
 // Memori - notificações nativas do sistema operacional.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -53,10 +54,18 @@ impl NotificationSound {
 
 /// Toca o som escolhido para uma notificação.
 ///
-/// No Windows usamos `PlaySoundW` com o WAV embutido em memória. Nos demais
-/// sistemas gravamos o WAV em um arquivo temporário e chamamos o player do
-/// sistema, quando disponível.
-pub fn play_sound(sound: NotificationSound) {
+/// Se `custom` apontar para um arquivo de áudio existente, ele substitui o som
+/// embutido e é reproduzido pelo player/MCI do sistema. Caso contrário, usa o
+/// WAV embutido em memória (Windows) ou um arquivo temporário (Linux/macOS).
+pub fn play_sound(sound: NotificationSound, custom: Option<&str>) {
+    if let Some(path) = custom.map(str::trim).filter(|path| !path.is_empty()) {
+        let path = Path::new(path);
+        if path.is_file() {
+            play_custom_file(path);
+            return;
+        }
+    }
+
     let Some(bytes) = sound.wav() else {
         return;
     };
@@ -65,6 +74,8 @@ pub fn play_sound(sound: NotificationSound) {
     {
         use windows::core::PCWSTR;
         use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+
+        custom_audio::stop();
 
         // SAFETY: `bytes` é um `&'static [u8]` contendo um WAV PCM completo.
         // O Windows lê a memória de forma assíncrona e ela permanece válida
@@ -103,6 +114,148 @@ pub fn play_sound(sound: NotificationSound) {
     #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         let _ = bytes;
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn play_custom_file(path: &Path) {
+    custom_audio::play(path);
+}
+
+#[cfg(target_os = "macos")]
+fn play_custom_file(path: &Path) {
+    use std::process::Command;
+
+    let path = path.to_path_buf();
+    let _ = std::thread::Builder::new()
+        .name("memori-custom-sound".to_string())
+        .spawn(move || {
+            let _ = Command::new("afplay").arg(&path).status();
+        });
+}
+
+#[cfg(target_os = "linux")]
+fn play_custom_file(path: &Path) {
+    use std::process::Command;
+
+    let path = path.to_path_buf();
+    let _ = std::thread::Builder::new()
+        .name("memori-custom-sound".to_string())
+        .spawn(move || {
+            let candidates: [(&str, &[&str]); 4] = [
+                ("paplay", &[]),
+                ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"]),
+                ("mpv", &["--no-video", "--really-quiet"]),
+                ("aplay", &["-q"]),
+            ];
+            for (program, args) in candidates {
+                let mut command = Command::new(program);
+                command.args(args).arg(&path);
+                if let Ok(mut child) = command.spawn() {
+                    let _ = child.wait();
+                    return;
+                }
+            }
+        });
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+fn play_custom_file(_path: &Path) {}
+
+/// Reprodução de arquivos de áudio escolhidos pelo usuário no Windows via MCI,
+/// que aceita WAV, MP3 e outros formatos suportados pelo sistema.
+#[cfg(target_os = "windows")]
+mod custom_audio {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Mutex, OnceLock};
+
+    static CURRENT_ALIAS: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+    #[link(name = "winmm")]
+    extern "system" {
+        fn mciSendStringW(
+            command: *const u16,
+            return_string: *mut u16,
+            return_length: u32,
+            callback: *mut core::ffi::c_void,
+        ) -> u32;
+    }
+
+    fn mci(command: &str) -> u32 {
+        let wide: Vec<u16> = std::ffi::OsStr::new(command)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: `wide` é uma string UTF-16 terminada em NUL, válida durante
+        // a chamada; não há buffer de retorno nem callback.
+        unsafe { mciSendStringW(wide.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) }
+    }
+
+    fn current_slot() -> &'static Mutex<Option<String>> {
+        CURRENT_ALIAS.get_or_init(|| Mutex::new(None))
+    }
+
+    pub fn stop() {
+        if let Some(alias) = current_slot()
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .take()
+        {
+            let _ = mci(&format!("close {alias}"));
+        }
+    }
+
+    fn open_command(path: &str, alias: &str) -> String {
+        let ext = Path::new(path)
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(|value| value.to_ascii_lowercase())
+            .unwrap_or_default();
+        let kind = match ext.as_str() {
+            "wav" | "wave" => " type waveaudio",
+            "mp3" | "mpeg" | "mpg" | "mp4" | "m4a" | "aac" | "wma" => " type mpegvideo",
+            "mid" | "midi" => " type sequencer",
+            _ => "",
+        };
+        format!("open \"{path}\"{kind} alias {alias}")
+    }
+
+    pub fn play(path: &Path) {
+        stop();
+        let Some(path_str) = path.to_str().map(|value| value.replace('"', "")) else {
+            return;
+        };
+        let alias = format!("memori_sound_{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
+        {
+            let mut slot = current_slot().lock().unwrap_or_else(|err| err.into_inner());
+            *slot = Some(alias.clone());
+        }
+        let thread_alias = alias.clone();
+        let spawned = std::thread::Builder::new()
+            .name("memori-custom-sound".to_string())
+            .spawn(move || {
+                let mut opened = mci(&open_command(&path_str, &thread_alias)) == 0;
+                if !opened {
+                    opened = mci(&format!("open \"{path_str}\" alias {thread_alias}")) == 0;
+                }
+                if opened {
+                    let _ = mci(&format!("play {thread_alias} wait"));
+                    let _ = mci(&format!("close {thread_alias}"));
+                }
+                let mut slot = current_slot().lock().unwrap_or_else(|err| err.into_inner());
+                if slot.as_deref() == Some(thread_alias.as_str()) {
+                    *slot = None;
+                }
+            });
+        if spawned.is_err() {
+            let mut slot = current_slot().lock().unwrap_or_else(|err| err.into_inner());
+            if slot.as_deref() == Some(alias.as_str()) {
+                *slot = None;
+            }
+        }
     }
 }
 
@@ -166,15 +319,15 @@ impl Notifier {
                 .summary(&format!("{category} — {title}"))
                 .body(body)
                 .icon("appointment-soon")
-                .timeout(notify_rust::Timeout::Milliseconds(20_000))
+                .timeout(notify_rust::Timeout::Never)
                 .show()
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = (reminder_id, on_action, tr);
-            macos::show(category, title, body)
+            let _ = (reminder_id, on_action);
+            macos::show(category, title, body, tr.close)
         }
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         {
@@ -191,21 +344,22 @@ impl Notifier {
         title: &str,
         body: &str,
         image_url: Option<&str>,
+        tr: &Tr,
     ) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         {
             let _ = &self.icon_path;
-            windows_toast::show_message(category, title, body, image_url)
+            windows_toast::show_message(category, title, body, image_url, tr.close)
         }
         #[cfg(target_os = "linux")]
         {
-            let _ = image_url;
+            let _ = (image_url, tr);
             notify_rust::Notification::new()
                 .appname("Memori")
                 .summary(&format!("{category} — {title}"))
                 .body(body)
                 .icon("dialog-information")
-                .timeout(notify_rust::Timeout::Milliseconds(10_000))
+                .timeout(notify_rust::Timeout::Never)
                 .show()
                 .map(|_| ())
                 .map_err(|e| e.to_string())
@@ -213,11 +367,11 @@ impl Notifier {
         #[cfg(target_os = "macos")]
         {
             let _ = image_url;
-            macos::show(category, title, body)
+            macos::show(category, title, body, tr.close)
         }
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         {
-            let _ = (category, title, body, image_url);
+            let _ = (category, title, body, image_url, tr);
             Err("Notifications are not supported on this platform.".to_string())
         }
     }
@@ -359,6 +513,7 @@ mod windows_toast {
         title: &str,
         body: &str,
         image_url: Option<&str>,
+        close_label: &str,
     ) -> Result<(), String> {
         let image = image_url
             .and_then(local_image_src)
@@ -374,8 +529,10 @@ mod windows_toast {
         } else {
             format!("<text>{}</text>", escape(body))
         };
+        // O cenário "reminder" com um botão de ação mantém o popup visível
+        // até o usuário clicar em Fechar (ou agir), sem sumir sozinho.
         let xml = format!(
-            r#"<toast duration="short" activationType="protocol" launch="reminders-check://open">
+            r#"<toast duration="long" scenario="reminder" activationType="protocol" launch="reminders-check://open">
   <visual>
     <binding template="ToastGeneric">
       <text>{category}</text>
@@ -384,12 +541,16 @@ mod windows_toast {
       {image}
     </binding>
   </visual>
+  <actions>
+    <action content="{close_label}" activationType="system" arguments="dismiss" />
+  </actions>
   <audio silent="true" />
 </toast>"#,
             image = image,
             category = escape(category),
             title = escape(title),
             body_line = body_line,
+            close_label = escape(close_label),
         );
         show_xml(xml)
     }
@@ -397,7 +558,7 @@ mod windows_toast {
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use std::process::Command;
+    use std::process::{Command, Stdio};
 
     fn escape(value: &str) -> String {
         value
@@ -406,31 +567,37 @@ mod macos {
             .replace('\n', " ")
     }
 
-    pub fn show(category: &str, title: &str, body: &str) -> Result<(), String> {
-        let body = escape(body);
+    pub fn show(category: &str, title: &str, body: &str, close_label: &str) -> Result<(), String> {
         let category = escape(category);
         let title = escape(title);
-        let script = if title.is_empty() {
-            format!("display notification \"{body}\" with title \"{category}\"")
+        let body = escape(body);
+        let close_label = escape(close_label);
+        let message = if title.is_empty() {
+            format!("{category} — {body}")
         } else {
-            format!(
-                "display notification \"{body}\" with title \"{category}\" subtitle \"{title}\""
-            )
+            format!("{category} — {title} — {body}")
         };
-        let output = Command::new("osascript")
+        // `display dialog` permanece aberto até o usuário clicar em Fechar,
+        // diferente de `display notification`, que some sozinho. O processo
+        // roda em segundo plano para não travar a interface enquanto o diálogo
+        // está aberto.
+        let script = format!(
+            "display dialog \"{message}\" with title \"Memori\" buttons {{\"{close_label}\"}} default button \"{close_label}\""
+        );
+        let mut child = Command::new("osascript")
             .arg("-e")
             .arg(script)
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
             .map_err(|e| e.to_string())?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            Err(if err.is_empty() {
-                "osascript failed".to_string()
-            } else {
-                err
+        std::thread::Builder::new()
+            .name("memori-macos-dialog".to_string())
+            .spawn(move || {
+                let _ = child.wait();
             })
-        }
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 }

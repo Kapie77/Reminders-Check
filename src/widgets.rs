@@ -257,7 +257,7 @@ pub fn nav_section(
     expanded: bool,
     active: bool,
 ) -> Response {
-    let height = 30.0;
+    let height = 26.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
@@ -265,17 +265,21 @@ pub fn nav_section(
             .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
     let painter = ui.painter().clone();
     let radius = theme::rounded(8);
-    if hover_t > 0.0 {
+    if hover_t > 0.0 || active {
         painter.rect_filled(
             rect,
             radius,
-            theme::alpha(theme::p().surface_2, (255.0 * hover_t) as u8),
+            if active {
+                theme::alpha(theme::p().accent, (34.0 * hover_t.max(0.6)) as u8)
+            } else {
+                theme::alpha(theme::p().surface_3, (255.0 * hover_t) as u8)
+            },
         );
     }
     let fg = if active {
         theme::p().accent_hover
     } else {
-        theme::p().faint
+        theme::p().muted
     };
     let arrow = if expanded { "▾" } else { "▸" };
     let arrow_galley = painter.layout_no_wrap(arrow.to_string(), theme::semibold(11.0), fg);
@@ -287,13 +291,13 @@ pub fn nav_section(
         arrow_galley,
         fg,
     );
-    let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(13.0), fg);
+    let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(14.0), fg);
     painter.galley(
         pos2(rect.left() + 22.0, rect.center().y - icon.size().y / 2.0),
         icon,
         fg,
     );
-    let text = painter.layout_no_wrap(label.to_string(), theme::semibold(11.5), fg);
+    let text = painter.layout_no_wrap(label.to_string(), theme::semibold(12.0), fg);
     painter.galley(
         pos2(rect.left() + 44.0, rect.center().y - text.size().y / 2.0),
         text,
@@ -326,7 +330,7 @@ fn nav_item_indented(
     danger: bool,
     indent: f32,
 ) -> Response {
-    let height = 36.0;
+    let height = 30.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
@@ -347,7 +351,7 @@ fn nav_item_indented(
         painter.rect_filled(
             rect,
             radius,
-            theme::alpha(theme::p().surface_2, (255.0 * hover_t) as u8),
+            theme::alpha(theme::p().surface_3, (255.0 * hover_t) as u8),
         );
     }
 
@@ -356,14 +360,14 @@ fn nav_item_indented(
     } else if danger {
         theme::p().danger
     } else {
-        theme::p().text_soft
+        theme::p().text
     };
     let icon_fg = if selected {
         theme::p().selected_icon
     } else if danger {
         theme::p().danger
     } else {
-        theme::p().muted
+        theme::p().text_soft
     };
 
     let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(15.0), icon_fg);
@@ -437,7 +441,7 @@ fn nav_item_indented(
 
 /// Botão de rodapé da barra lateral (alinhado à esquerda).
 pub fn side_button(ui: &mut Ui, glyph: &str, label: &str, danger: bool) -> Response {
-    let height = 34.0;
+    let height = 32.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover_t =
@@ -449,7 +453,7 @@ pub fn side_button(ui: &mut Ui, glyph: &str, label: &str, danger: bool) -> Respo
         let hover = if danger {
             theme::alpha(theme::p().danger, 30)
         } else {
-            theme::p().surface_2
+            theme::p().surface_3
         };
         painter.rect_filled(rect, radius, theme::alpha(hover, (255.0 * hover_t) as u8));
     }
@@ -465,9 +469,9 @@ pub fn side_button(ui: &mut Ui, glyph: &str, label: &str, danger: bool) -> Respo
     } else if response.hovered() {
         theme::p().accent_hover
     } else {
-        theme::p().muted
+        theme::p().text_soft
     };
-    let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(14.0), icon_fg);
+    let icon = painter.layout_no_wrap(glyph.to_string(), theme::semibold(15.0), icon_fg);
     painter.galley(
         pos2(rect.left() + 10.0, rect.center().y - icon.size().y / 2.0),
         icon,

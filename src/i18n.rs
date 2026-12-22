@@ -6,7 +6,7 @@
 use chrono::{DateTime, Datelike, Local, Months, NaiveDate, NaiveDateTime, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::model::{DateFormat, IntervalUnit, NotificationSound, TimeFormat};
+use crate::model::{DateFormat, IntervalUnit, NotificationKind, NotificationSound, TimeFormat};
 
 /// Idiomas suportados pela interface. Inglês é o padrão.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1454,6 +1454,25 @@ impl Tr {
         }
     }
 
+    pub fn notification_kind_label(&self, kind: NotificationKind) -> &'static str {
+        match kind {
+            NotificationKind::Reminder => self.history_kind_reminder,
+            NotificationKind::Calendar => self.history_kind_calendar,
+            NotificationKind::FreeGame => self.history_kind_free_game,
+        }
+    }
+
+    pub fn history_count(&self, n: usize) -> String {
+        match (self.lang, n == 1) {
+            (Language::En, true) => "1 notification".to_string(),
+            (Language::En, false) => format!("{n} notifications"),
+            (Language::PtBr, true) => "1 notificação".to_string(),
+            (Language::PtBr, false) => format!("{n} notificações"),
+            (Language::Es, true) => "1 notificación".to_string(),
+            (Language::Es, false) => format!("{n} notificaciones"),
+        }
+    }
+
     pub fn free_game_details_line(
         &self,
         store: &str,
@@ -1523,6 +1542,28 @@ define_tr! {
     filter_title_due: "Overdue", "Vencidos", "Vencidos";
     filter_title_active: "Active", "Ativos", "Activos";
     filter_title_paused: "Paused", "Pausados", "Pausados";
+    section_history: "HISTORY", "HISTÓRICO", "HISTORIAL";
+    nav_history: "Notifications", "Notificações", "Notificaciones";
+    history_title: "Notification history", "Histórico de notificações", "Historial de notificaciones";
+    history_subtitle: "Notifications that already appeared, so you can review anything you may have missed.", "Notificações que já apareceram, para você rever algo que possa ter perdido.", "Notificaciones que ya aparecieron, para que revises algo que hayas podido perder.";
+    history_clear: "Clear history", "Limpar histórico", "Limpiar historial";
+    history_clear_title: "Clear history?", "Limpar histórico?", "¿Limpiar historial?";
+    history_clear_body: "This removes all stored notifications from the history. Your reminders and calendar events are not affected.", "Isso remove todas as notificações salvas do histórico. Seus lembretes e eventos do calendário não são afetados.", "Esto elimina todas las notificaciones guardadas del historial. Tus recordatorios y eventos del calendario no se ven afectados.";
+    history_cleared_toast: "Notification history cleared.", "Histórico de notificações limpo.", "Historial de notificaciones borrado.";
+    history_empty_title: "No notifications yet", "Nenhuma notificação ainda", "Aún no hay notificaciones";
+    history_empty_body: "When a reminder, calendar event or free game alert appears, it will be recorded here.", "Quando um lembrete, evento do calendário ou alerta de jogo grátis aparecer, ele será registrado aqui.", "Cuando aparezca un recordatorio, un evento del calendario o una alerta de juego gratis, quedará registrado aquí.";
+    history_no_match: "No notifications match these filters.", "Nenhuma notificação corresponde a estes filtros.", "Ninguna notificación coincide con estos filtros.";
+    history_filter_kind: "Type", "Tipo", "Tipo";
+    history_filter_date: "Date", "Data", "Fecha";
+    history_kind_all: "All", "Todos", "Todos";
+    history_kind_reminder: "Reminders", "Lembretes", "Recordatorios";
+    history_kind_calendar: "Calendar", "Calendário", "Calendario";
+    history_kind_free_game: "Free games", "Jogos grátis", "Juegos gratis";
+    history_date_all: "All dates", "Todas as datas", "Todas las fechas";
+    history_date_today: "Today", "Hoje", "Hoy";
+    history_date_7d: "Last 7 days", "Últimos 7 dias", "Últimos 7 días";
+    history_date_30d: "Last 30 days", "Últimos 30 dias", "Últimos 30 días";
+    history_date_year: "This year", "Este ano", "Este año";
 
     // ----- Cabeçalho / lista -----
     first_reminder_hint: "Start by creating your first recurring reminder.", "Comece criando seu primeiro lembrete recorrente.", "Empieza creando tu primer recordatorio recurrente.";
@@ -1636,6 +1677,14 @@ define_tr! {
     sound_bell: "Bell", "Sino", "Campana";
     sound_fanfare: "Fanfare", "Fanfarra", "Fanfarria";
     sound_silent: "Silent", "Silencioso", "Silencioso";
+    sound_custom_file: "Custom audio file", "Arquivo de áudio próprio", "Archivo de audio propio";
+    sound_choose_file: "Choose audio file...", "Escolher arquivo de áudio...", "Elegir archivo de audio...";
+    sound_remove_custom: "Remove custom file", "Remover arquivo próprio", "Quitar archivo propio";
+    sound_file_dialog_title: "Choose notification sound", "Escolher som da notificação", "Elegir sonido de la notificación";
+    sound_file_filter: "Audio files", "Arquivos de áudio", "Archivos de audio";
+    sound_file_hint: "Pick an audio file from your computer (WAV, MP3 and other formats supported by your system). It replaces the built-in sound for this notification type.", "Escolha um arquivo de áudio do seu computador (WAV, MP3 e outros formatos compatíveis com o sistema). Ele substitui o som padrão deste tipo de notificação.", "Elige un archivo de audio de tu equipo (WAV, MP3 y otros formatos compatibles con tu sistema). Reemplaza el sonido predeterminado de este tipo de notificación.";
+    sound_custom_missing: "The selected audio file could not be found; using the built-in sound instead.", "O arquivo de áudio escolhido não foi encontrado; usando o som padrão.", "No se encontró el archivo de audio elegido; se usará el sonido predeterminado.";
+    sound_custom_saved: "Custom sound saved.", "Som próprio salvo.", "Sonido propio guardado.";
     section_notifications: "REMOTE NOTIFICATIONS", "NOTIFICAÇÕES REMOTAS", "NOTIFICACIONES REMOTAS";
     notifications_intro: "Get alerts on your phone or another device when a reminder is due or a new free game appears (if Free Games alerts are enabled). Messages are sent only when something fires.", "Receba avisos no celular ou em outro dispositivo quando um lembrete vencer ou um novo jogo grátis aparecer (se os alertas de Jogos Grátis estiverem ativados). As mensagens são enviadas só quando algo dispara.", "Recibe avisos en tu teléfono u otro dispositivo cuando venza un recordatorio o aparezca un nuevo juego gratis (si los alertas de Juegos Gratis están activados). Los mensajes se envían solo cuando algo se dispara.";
     telegram_title: "Telegram", "Telegram", "Telegram";
@@ -1782,6 +1831,9 @@ define_tr! {
     calendars_subtitle: "Activate ready-made calendars and import or export events from the internet or a file.", "Ative calendários prontos e importe ou exporte eventos da internet ou de um arquivo.", "Activa calendarios listos e importa o exporta eventos de internet o de un archivo.";
     events_title: "Events", "Eventos", "Eventos";
     events_subtitle: "Manage your own calendar events. Each one opens a popup every year at the scheduled time.", "Gerencie seus próprios eventos do calendário. Cada um abre um popup todo ano no horário programado.", "Gestiona tus propios eventos del calendario. Cada uno abre un popup cada año a la hora programada.";
+    events_sort_label: "Order by date", "Ordenar por data", "Ordenar por fecha";
+    events_sort_upcoming: "Upcoming (default)", "Próximos (padrão)", "Próximos (predeterminado)";
+    events_sort_month_asc: "Ascending (Jan → Dec)", "Crescente (Jan → Dez)", "Ascendente (Ene → Dic)";
     section_builtin_calendars: "READY-MADE CALENDARS", "CALENDÁRIOS PRONTOS", "CALENDARIOS LISTOS";
     section_import_calendar: "IMPORT A CALENDAR", "IMPORTAR UM CALENDÁRIO", "IMPORTAR UN CALENDARIO";
     section_my_events: "MY EVENTS", "MEUS EVENTOS", "MIS EVENTOS";

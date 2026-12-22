@@ -583,6 +583,43 @@ impl Default for FreeGamesSettings {
     }
 }
 
+/// Tipo de notificação registrada no histórico.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationKind {
+    Reminder,
+    Calendar,
+    FreeGame,
+}
+
+impl NotificationKind {
+    pub const ALL: [NotificationKind; 3] = [
+        NotificationKind::Reminder,
+        NotificationKind::Calendar,
+        NotificationKind::FreeGame,
+    ];
+}
+
+/// Registro de uma notificação que já foi exibida ao usuário.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotificationRecord {
+    #[serde(default)]
+    pub id: Uuid,
+    pub kind: NotificationKind,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default = "default_created_at")]
+    pub occurred_at: DateTime<Utc>,
+    #[serde(default)]
+    pub image_url: Option<String>,
+    #[serde(default)]
+    pub link: Option<String>,
+}
+
+/// Limite de registros mantidos no histórico de notificações.
+pub const MAX_NOTIFICATION_HISTORY: usize = 500;
+
 /// Sons disponíveis para as notificações nativas e popups do app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -616,6 +653,47 @@ pub struct NotificationSounds {
     pub calendar: NotificationSound,
     #[serde(default = "default_free_game_sound")]
     pub free_game: NotificationSound,
+    /// Arquivo de áudio próprio escolhido pelo usuário (substitui o som embutido).
+    #[serde(default)]
+    pub reminder_custom: Option<String>,
+    #[serde(default)]
+    pub calendar_custom: Option<String>,
+    #[serde(default)]
+    pub free_game_custom: Option<String>,
+}
+
+impl NotificationSounds {
+    pub fn sound(&self, kind: NotificationKind) -> NotificationSound {
+        match kind {
+            NotificationKind::Reminder => self.reminder,
+            NotificationKind::Calendar => self.calendar,
+            NotificationKind::FreeGame => self.free_game,
+        }
+    }
+
+    pub fn custom_path(&self, kind: NotificationKind) -> Option<&str> {
+        match kind {
+            NotificationKind::Reminder => self.reminder_custom.as_deref(),
+            NotificationKind::Calendar => self.calendar_custom.as_deref(),
+            NotificationKind::FreeGame => self.free_game_custom.as_deref(),
+        }
+    }
+
+    pub fn slot_mut(
+        &mut self,
+        kind: NotificationKind,
+    ) -> (&mut NotificationSound, &mut Option<String>) {
+        match kind {
+            NotificationKind::Reminder => (&mut self.reminder, &mut self.reminder_custom),
+            NotificationKind::Calendar => (&mut self.calendar, &mut self.calendar_custom),
+            NotificationKind::FreeGame => (&mut self.free_game, &mut self.free_game_custom),
+        }
+    }
+
+    pub fn has_custom_file(&self, kind: NotificationKind) -> bool {
+        self.custom_path(kind)
+            .is_some_and(|path| !path.trim().is_empty())
+    }
 }
 
 fn default_reminder_sound() -> NotificationSound {
@@ -636,6 +714,9 @@ impl Default for NotificationSounds {
             reminder: default_reminder_sound(),
             calendar: default_calendar_sound(),
             free_game: default_free_game_sound(),
+            reminder_custom: None,
+            calendar_custom: None,
+            free_game_custom: None,
         }
     }
 }
@@ -706,6 +787,8 @@ pub struct Store {
     #[serde(default)]
     pub calendar_events: Vec<CalendarEvent>,
     #[serde(default)]
+    pub notifications_history: Vec<NotificationRecord>,
+    #[serde(default)]
     pub settings: Settings,
 }
 
@@ -719,9 +802,19 @@ impl Default for Store {
             version: 1,
             reminders: Vec::new(),
             calendar_events: Vec::new(),
+            notifications_history: Vec::new(),
             settings: Settings::default(),
         }
     }
+}
+
+/// Ordem de exibição da lista de eventos do calendário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventSort {
+    /// Próxima ocorrência a partir de hoje (eventos que estão por vir primeiro).
+    Upcoming,
+    /// Ordem crescente no ano: janeiro → dezembro.
+    MonthAscending,
 }
 
 impl Store {
@@ -765,18 +858,33 @@ impl Store {
         list
     }
 
-    /// Todos os eventos ordenados pela próxima ocorrência a partir de `from`.
-    pub fn sorted_events(&self, from: NaiveDate) -> Vec<&CalendarEvent> {
+    /// Ordena os eventos conforme o filtro escolhido na tela de eventos.
+    pub fn sorted_events_by(&self, from: NaiveDate, sort: EventSort) -> Vec<&CalendarEvent> {
         let mut list: Vec<&CalendarEvent> = self.calendar_events.iter().collect();
-        list.sort_by_key(|e| {
-            (
-                e.next_occurrence(from).unwrap_or(from),
-                e.hour,
-                e.minute,
-                e.title.clone(),
-            )
-        });
+        match sort {
+            EventSort::Upcoming => list.sort_by_key(|e| {
+                (
+                    e.next_occurrence(from).unwrap_or(from),
+                    e.hour,
+                    e.minute,
+                    e.title.clone(),
+                )
+            }),
+            EventSort::MonthAscending => list.sort_by_key(|e| {
+                let date = e.date_in_year(from.year()).unwrap_or(from);
+                (date.month(), date.day(), e.hour, e.minute, e.title.clone())
+            }),
+        }
         list
+    }
+
+    /// Adiciona uma notificação ao histórico, mantendo apenas as mais recentes.
+    pub fn record_notification(&mut self, record: NotificationRecord) {
+        self.notifications_history.push(record);
+        if self.notifications_history.len() > MAX_NOTIFICATION_HISTORY {
+            let extra = self.notifications_history.len() - MAX_NOTIFICATION_HISTORY;
+            self.notifications_history.drain(0..extra);
+        }
     }
 }
 
@@ -1062,5 +1170,66 @@ mod tests {
             serde_json::from_str(r#"{"version":1,"reminders":[],"settings":{}}"#).unwrap();
         assert!(old.calendar_events.is_empty());
         assert!(!old.settings.calendar_seeded);
+        assert!(old.notifications_history.is_empty());
+        assert!(old.settings.notification_sounds.reminder_custom.is_none());
+        assert!(old.settings.notification_sounds.calendar_custom.is_none());
+        assert!(old.settings.notification_sounds.free_game_custom.is_none());
+    }
+
+    #[test]
+    fn notification_history_caps_and_keeps_newest() {
+        let base = dt(2026, 1, 1, 0, 0);
+        let mut store = Store::default();
+        let total = MAX_NOTIFICATION_HISTORY + 5;
+        for index in 0..total {
+            store.record_notification(NotificationRecord {
+                id: Uuid::new_v4(),
+                kind: NotificationKind::Reminder,
+                title: format!("n-{index}"),
+                body: String::new(),
+                occurred_at: base + Duration::minutes(index as i64),
+                image_url: None,
+                link: None,
+            });
+        }
+        assert_eq!(store.notifications_history.len(), MAX_NOTIFICATION_HISTORY);
+        assert_eq!(store.notifications_history.first().unwrap().title, "n-5");
+        assert_eq!(
+            store.notifications_history.last().unwrap().title,
+            format!("n-{}", total - 1)
+        );
+
+        let json = serde_json::to_string_pretty(&store).unwrap();
+        let back: Store = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.notifications_history.len(), MAX_NOTIFICATION_HISTORY);
+    }
+
+    #[test]
+    fn events_sort_upcoming_and_month_ascending() {
+        let base = dt(2026, 1, 1, 0, 0);
+        let mut store = Store::default();
+        for (title, month, day) in [
+            ("Marco", 3, 10),
+            ("Janeiro", 1, 20),
+            ("Natal", 12, 25),
+            ("Junho", 6, 1),
+        ] {
+            store.calendar_events.push(CalendarEvent::new_annual(
+                title, "", month, day, 9, 0, None, None, base,
+            ));
+        }
+        let today = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
+        let upcoming: Vec<&str> = store
+            .sorted_events_by(today, EventSort::Upcoming)
+            .into_iter()
+            .map(|event| event.title.as_str())
+            .collect();
+        assert_eq!(upcoming, ["Natal", "Janeiro", "Marco", "Junho"]);
+        let ascending: Vec<&str> = store
+            .sorted_events_by(today, EventSort::MonthAscending)
+            .into_iter()
+            .map(|event| event.title.as_str())
+            .collect();
+        assert_eq!(ascending, ["Janeiro", "Marco", "Junho", "Natal"]);
     }
 }
