@@ -26,8 +26,8 @@ use crate::freegames::{self, FreeGame, FreeGameKind};
 use crate::i18n::{Language, Tr};
 use crate::model::{
     days_in_month, CalendarEvent, CalendarRule, DateFormat, EventSort, Filter, IntervalUnit,
-    NotificationKind, NotificationRecord, NotificationSound, PlatformFilter, Reminder, Store,
-    TimeFormat,
+    NotificationDelivery, NotificationKind, NotificationRecord, NotificationSound, PlatformFilter,
+    Reminder, Store, TimeFormat,
 };
 use crate::notify::{ActionCallback, Notifier, NotifyAction};
 use crate::remote::{self, Channel};
@@ -540,6 +540,8 @@ pub struct RemindersApp {
     allow_close: bool,
     start_hidden: bool,
     icon_texture: Option<TextureHandle>,
+    badge_count: Option<usize>,
+    window_title: Option<String>,
 }
 
 impl RemindersApp {
@@ -705,6 +707,8 @@ impl RemindersApp {
             allow_close: false,
             start_hidden: start_minimized,
             icon_texture,
+            badge_count: None,
+            window_title: None,
         };
 
         if let Some(warning) = warning {
@@ -739,6 +743,8 @@ impl RemindersApp {
         let tr = self.tr();
         self.tray = None;
         self.tray = tray::setup(ctx, ICON_PNG, tr);
+        self.badge_count = None;
+        self.sync_notification_indicators(ctx);
     }
 
     fn toast(&mut self, kind: ToastKind, message: impl Into<String>) {
@@ -788,9 +794,46 @@ impl RemindersApp {
         ctx.send_viewport_cmd(ViewportCommand::Focus);
     }
 
+    /// Abre a janela ao notificar somente quando o app está incluído na entrega
+    /// e a opção correspondente nas Configurações está ligada.
+    fn reveal_on_notify_if_enabled(&mut self, ctx: &Context) {
+        let settings = &self.store.settings;
+        if settings.notification_delivery.includes_app() && settings.show_window_on_notify {
+            self.show_window(ctx);
+        }
+    }
+
     /// Total de popups de notificação aguardando (calendário, lembretes e jogos).
     fn pending_popups(&self) -> usize {
         self.event_popups.len() + self.reminder_popups.len() + self.free_games_popups.len()
+    }
+
+    fn clear_pending_popups(&mut self) {
+        self.event_popups.clear();
+        self.reminder_popups.clear();
+        self.free_games_popups.clear();
+    }
+
+    /// Mantém título da janela, ícone da bandeja, tooltip e ícone da janela
+    /// sincronizados com a quantidade de notificações pendentes.
+    fn sync_notification_indicators(&mut self, ctx: &Context) {
+        let pending = self.pending_popups();
+        let tr = self.tr();
+        let title = tr.app_title(pending);
+        if self.window_title.as_deref() != Some(title.as_str()) {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            if let Some(icon) = window_icon_data(pending) {
+                ctx.send_viewport_cmd(ViewportCommand::Icon(Some(icon)));
+            }
+            self.window_title = Some(title);
+        }
+        if self.badge_count != Some(pending) {
+            if let Some(tray) = &self.tray {
+                tray.set_badge(pending);
+                tray.set_tooltip(&tr.tray_tooltip(pending));
+            }
+            self.badge_count = Some(pending);
+        }
     }
 
     fn open_new_editor(&mut self) {
@@ -1239,10 +1282,11 @@ impl RemindersApp {
             return;
         }
         let tr = self.tr();
+        let delivery = self.store.settings.notification_delivery;
         let sounds = self.store.settings.notification_sounds.clone();
         let mut resolved_sound: Option<(NotificationSound, Option<String>)> = None;
         for id in due_ids {
-            if !self.event_popups.contains(&id) {
+            if delivery.includes_app() && !self.event_popups.contains(&id) {
                 self.event_popups.push_back(id);
             }
             let info = self
@@ -1278,13 +1322,15 @@ impl RemindersApp {
                 } else {
                     description
                 };
-                let _ = self.notifier.notify_message(
-                    tr.notify_category_calendar,
-                    &title,
-                    &body,
-                    image.as_deref(),
-                    tr,
-                );
+                if delivery.includes_system() {
+                    let _ = self.notifier.notify_message(
+                        tr.notify_category_calendar,
+                        &title,
+                        &body,
+                        image.as_deref(),
+                        tr,
+                    );
+                }
                 self.record_history(NotificationKind::Calendar, title, body, image, None);
             }
         }
@@ -1292,7 +1338,7 @@ impl RemindersApp {
         if let Some((sound, custom)) = resolved_sound {
             crate::notify::play_sound(sound, custom.as_deref());
         }
-        self.show_window(ctx);
+        self.reveal_on_notify_if_enabled(ctx);
     }
 
     // ----- free games ---------------------------------------------------------
@@ -1588,6 +1634,7 @@ impl RemindersApp {
 
     fn dispatch_free_game_alerts(&mut self, ctx: &Context, alerts: Vec<FreeGame>) {
         let tr = self.tr();
+        let delivery = self.store.settings.notification_delivery;
         let date_format = self.store.settings.date_format;
         let time_format = self.store.settings.time_format;
         let sounds = self.store.settings.notification_sounds.clone();
@@ -1595,10 +1642,11 @@ impl RemindersApp {
         let custom = sounds.free_game_custom.clone();
         let mut should_show = false;
         for game in alerts {
-            if !self
-                .free_games_popups
-                .iter()
-                .any(|queued| queued.id == game.id)
+            if delivery.includes_app()
+                && !self
+                    .free_games_popups
+                    .iter()
+                    .any(|queued| queued.id == game.id)
             {
                 self.free_games_popups.push_back(game.clone());
             }
@@ -1613,9 +1661,11 @@ impl RemindersApp {
                 .image_url
                 .as_deref()
                 .filter(|url| freegames::is_safe_http_url(url));
-            let _ = self
-                .notifier
-                .notify_message(&category, &title, &body, image_url, tr);
+            if delivery.includes_system() {
+                let _ = self
+                    .notifier
+                    .notify_message(&category, &title, &body, image_url, tr);
+            }
             let history_link = freegames::is_safe_http_url(&game.url).then(|| game.url.clone());
             self.record_history(
                 NotificationKind::FreeGame,
@@ -1630,7 +1680,7 @@ impl RemindersApp {
         if should_show {
             self.persist();
             crate::notify::play_sound(sound, custom.as_deref());
-            self.show_window(ctx);
+            self.reveal_on_notify_if_enabled(ctx);
         }
     }
 
@@ -1898,37 +1948,41 @@ impl RemindersApp {
             return;
         }
 
+        let delivery = self.store.settings.notification_delivery;
         let sounds = self.store.settings.notification_sounds.clone();
         let sound = sounds.reminder;
         let custom = sounds.reminder_custom.clone();
-        let mut queued_any = false;
+        let mut fired_any = false;
         for item in fired {
-            if !self
-                .reminder_popups
-                .iter()
-                .any(|queued| queued.id == item.id && queued.seq == item.seq)
+            fired_any = true;
+            if delivery.includes_app()
+                && !self
+                    .reminder_popups
+                    .iter()
+                    .any(|queued| queued.id == item.id && queued.seq == item.seq)
             {
                 self.reminder_popups.push_back(item.clone());
-                queued_any = true;
             }
 
-            let tx = self.action_tx.clone();
-            let repaint_ctx = ctx.clone();
-            let callback: ActionCallback = Arc::new(move |action| {
-                let _ = tx.send(action);
-                repaint_ctx.request_repaint();
-            });
+            if delivery.includes_system() {
+                let tx = self.action_tx.clone();
+                let repaint_ctx = ctx.clone();
+                let callback: ActionCallback = Arc::new(move |action| {
+                    let _ = tx.send(action);
+                    repaint_ctx.request_repaint();
+                });
 
-            if let Err(err) = self.notifier.notify(
-                item.id,
-                tr.notify_category_reminder,
-                &item.title,
-                &item.body,
-                callback,
-                tr,
-            ) {
-                let message = tr.notify_failed(&err);
-                self.toast(ToastKind::Error, message);
+                if let Err(err) = self.notifier.notify(
+                    item.id,
+                    tr.notify_category_reminder,
+                    &item.title,
+                    &item.body,
+                    callback,
+                    tr,
+                ) {
+                    let message = tr.notify_failed(&err);
+                    self.toast(ToastKind::Error, message);
+                }
             }
 
             let history_body = if item.notes.trim().is_empty() {
@@ -1952,9 +2006,9 @@ impl RemindersApp {
             self.dispatch_remote(ctx, &item);
         }
         self.persist();
-        if queued_any {
+        if fired_any {
             crate::notify::play_sound(sound, custom.as_deref());
-            self.show_window(ctx);
+            self.reveal_on_notify_if_enabled(ctx);
         }
     }
 
@@ -2335,6 +2389,7 @@ impl eframe::App for RemindersApp {
         self.tick_free_games(ctx);
         self.process_due(ctx, self.now);
         self.process_calendar_due(ctx);
+        self.sync_notification_indicators(ctx);
         self.expire_toasts();
         ctx.request_repaint_after(Duration::from_secs(5));
     }
@@ -2380,6 +2435,7 @@ impl eframe::App for RemindersApp {
         self.toasts_ui(&ctx);
 
         self.expire_toasts();
+        self.sync_notification_indicators(&ctx);
     }
 }
 
@@ -2390,7 +2446,7 @@ impl eframe::App for RemindersApp {
 impl RemindersApp {
     fn sidebar(&mut self, ui: &mut Ui) {
         let tr = self.tr();
-        // Marca do app + botão de configurações (engrenagem) no canto superior.
+        // Marca do app no topo da barra lateral.
         ui.horizontal(|ui| {
             if let Some(texture) = self.icon_texture.clone() {
                 widgets::app_mark(ui, &texture, 42.0);
@@ -2438,7 +2494,7 @@ impl RemindersApp {
         ui.add_space(6.0);
 
         let calendar_active = matches!(self.view, View::Calendar | View::Events | View::Calendars);
-        let nav_height = (ui.available_height() - 70.0).max(120.0);
+        let nav_height = (ui.available_height() - 118.0).max(120.0);
         ScrollArea::vertical()
             .id_salt("sidebar-nav")
             .max_height(nav_height)
@@ -2609,25 +2665,27 @@ impl RemindersApp {
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                if widgets::icon_button(ui, "⚙", ButtonKind::Secondary, 32.0)
-                    .on_hover_text(tr.settings)
-                    .clicked()
-                {
-                    self.settings_open = true;
-                    self.settings_tab = SettingsTab::All;
-                }
-                ui.add_space(2.0);
-                ui.label(
-                    RichText::new(format!(
-                        "v{}  •  {}",
-                        storage::APP_VERSION,
-                        tr.license_short
-                    ))
-                    .font(theme::regular(11.5))
-                    .color(theme::p().faint),
-                );
-            });
+            ui.label(
+                RichText::new(format!(
+                    "v{}  •  {}",
+                    storage::APP_VERSION,
+                    tr.license_short
+                ))
+                .font(theme::regular(11.5))
+                .color(theme::p().faint),
+            );
+            ui.add_space(2.0);
+            if widgets::button_full(
+                ui,
+                &format!("⚙  {}", tr.settings),
+                ButtonKind::Secondary,
+                36.0,
+            )
+            .clicked()
+            {
+                self.settings_open = true;
+                self.settings_tab = SettingsTab::All;
+            }
             ui.add_space(2.0);
             ui.separator();
         });
@@ -7328,6 +7386,10 @@ impl RemindersApp {
         let mut excluded_stores = self.store.settings.free_games.excluded_stores.clone();
         let mut remote = self.store.settings.remote.clone();
         let mut notification_sounds = self.store.settings.notification_sounds.clone();
+        let mut notification_delivery = self.store.settings.notification_delivery;
+        let mut new_notification_delivery: Option<NotificationDelivery> = None;
+        let show_window_on_notify = self.store.settings.show_window_on_notify;
+        let mut new_show_window_on_notify: Option<bool> = None;
         let mut pick_sound: Option<NotificationKind> = None;
         let mut remote_help = self.remote_help;
         let mut test_channel: Option<Channel> = None;
@@ -7409,6 +7471,83 @@ impl RemindersApp {
                                 }
                                 if !tray_available {
                                     response.on_hover_text(tr.tray_unavailable_tip);
+                                }
+                            });
+
+                            ui.add_space(18.0);
+                            widgets::section_label(ui, tr.section_notification_delivery);
+                            ui.add_space(4.0);
+                            egui::Frame::new()
+                                .fill(theme::p().surface_2)
+                                .corner_radius(theme::rounded(12))
+                                .inner_margin(Margin::symmetric(14, 12))
+                                .stroke(Stroke::new(1.0, theme::p().border))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(
+                                        RichText::new(tr.notification_delivery_title)
+                                            .font(theme::semibold(13.5))
+                                            .color(theme::p().text),
+                                    );
+                                    ui.add(
+                                        Label::new(
+                                            RichText::new(tr.notification_delivery_desc)
+                                                .font(theme::regular(12.0))
+                                                .color(theme::p().muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(8.0);
+                                    let delivery_options: Vec<(
+                                        NotificationDelivery,
+                                        &'static str,
+                                    )> = NotificationDelivery::ALL
+                                        .iter()
+                                        .map(|value| {
+                                            let label = match value {
+                                                NotificationDelivery::Both => {
+                                                    tr.notification_delivery_both
+                                                }
+                                                NotificationDelivery::System => {
+                                                    tr.notification_delivery_system
+                                                }
+                                                NotificationDelivery::App => {
+                                                    tr.notification_delivery_app
+                                                }
+                                            };
+                                            (*value, label)
+                                        })
+                                        .collect();
+                                    if widgets::segmented(
+                                        ui,
+                                        &delivery_options,
+                                        &mut notification_delivery,
+                                    ) {
+                                        new_notification_delivery = Some(notification_delivery);
+                                    }
+                                });
+
+                            ui.add_space(8.0);
+                            let open_enabled = notification_delivery.includes_app();
+                            let open_desc = if open_enabled {
+                                tr.notification_open_desc
+                            } else {
+                                tr.notification_open_unavailable
+                            };
+                            setting_row(ui, tr.notification_open_title, open_desc, |ui| {
+                                let mut value =
+                                    show_window_on_notify && notification_delivery.includes_app();
+                                let response = widgets::toggle_enabled(
+                                    ui,
+                                    &mut value,
+                                    open_enabled,
+                                    tr.notification_open_title,
+                                );
+                                if response.changed() && open_enabled {
+                                    new_show_window_on_notify = Some(value);
+                                }
+                                if !open_enabled {
+                                    response.on_hover_text(tr.notification_open_unavailable);
                                 }
                             });
                         }
@@ -8181,6 +8320,24 @@ impl RemindersApp {
             self.store.settings.notification_sounds = notification_sounds;
             self.persist();
         }
+        if let Some(delivery) = new_notification_delivery {
+            if self.store.settings.notification_delivery != delivery {
+                self.store.settings.notification_delivery = delivery;
+                if !delivery.includes_app() {
+                    self.store.settings.show_window_on_notify = false;
+                    self.clear_pending_popups();
+                }
+                self.persist();
+            }
+        }
+        if let Some(value) = new_show_window_on_notify {
+            let can_open = self.store.settings.notification_delivery.includes_app();
+            let next = value && can_open;
+            if self.store.settings.show_window_on_notify != next {
+                self.store.settings.show_window_on_notify = next;
+                self.persist();
+            }
+        }
         if let Some(kind) = pick_sound {
             self.begin_sound_pick(kind);
         }
@@ -8464,6 +8621,15 @@ fn history_image_key(id: Uuid) -> String {
     format!("history-{id}")
 }
 
+fn window_icon_data(pending: usize) -> Option<Arc<egui::IconData>> {
+    let (rgba, width, height) = tray::render_icon_rgba(ICON_PNG, 64, pending)?;
+    Some(Arc::new(egui::IconData {
+        rgba,
+        width,
+        height,
+    }))
+}
+
 fn free_game_kind_label(tr: &Tr, game: &FreeGame) -> &'static str {
     if game.key_giveaway {
         tr.free_games_kind_key
@@ -8527,7 +8693,7 @@ fn free_game_card_ui(
                             ui,
                             tr.free_games_free_label,
                             theme::WHITE,
-                            theme::p().success_pressed,
+                            theme::free_tag_bg(),
                             None,
                         );
                         let kind_label = free_game_kind_label(tr, game);

@@ -1404,6 +1404,30 @@ impl Tr {
         }
     }
 
+    /// Título da janela com a contagem de notificações pendentes.
+    pub fn app_title(&self, pending: usize) -> String {
+        if pending == 0 {
+            "Memori".to_string()
+        } else {
+            format!("Memori ({pending})")
+        }
+    }
+
+    /// Tooltip do ícone da bandeja com a contagem de notificações pendentes.
+    pub fn tray_tooltip(&self, pending: usize) -> String {
+        if pending == 0 {
+            return "Memori".to_string();
+        }
+        match (self.lang, pending == 1) {
+            (Language::En, true) => "Memori — 1 pending notification".to_string(),
+            (Language::En, false) => format!("Memori — {pending} pending notifications"),
+            (Language::PtBr, true) => "Memori — 1 notificação pendente".to_string(),
+            (Language::PtBr, false) => format!("Memori — {pending} notificações pendentes"),
+            (Language::Es, true) => "Memori — 1 notificación pendiente".to_string(),
+            (Language::Es, false) => format!("Memori — {pending} notificaciones pendientes"),
+        }
+    }
+
     pub fn free_games_last_checked_line(&self, time: &str) -> String {
         format!("{}: {time}", self.free_games_last_checked)
     }
@@ -1645,7 +1669,7 @@ define_tr! {
 
     // ----- Configurações -----
     settings_title: "Settings", "Configurações", "Configuración";
-    settings_subtitle: "Adjust appearance, language, calendar date and time formats, startup, free game alerts, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, formatos de data e horário do calendário, inicialização, alertas de jogos grátis, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, formatos de fecha y hora del calendario, inicio, alertas de juegos gratis, notificaciones remotas y dónde se guardan tus datos.";
+    settings_subtitle: "Adjust appearance, language, calendar date and time formats, startup, notification delivery, free game alerts, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, formatos de data e horário do calendário, inicialização, entrega das notificações, alertas de jogos grátis, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, formatos de fecha y hora del calendario, inicio, entrega de notificaciones, alertas de juegos gratis, notificaciones remotas y dónde se guardan tus datos.";
     settings_tab_all: "All", "Todos", "Todos";
     settings_tab_calendar: "Calendar", "Calendário", "Calendario";
     settings_tab_reminders: "Reminders", "Lembretes", "Recordatorios";
@@ -1675,6 +1699,15 @@ define_tr! {
     close_to_tray_desc: "When you close the window, the app stays active in the tray to alert you about reminders. To exit, use “Quit” in the tray menu.", "Ao fechar a janela, o app segue ativo na bandeja para avisar dos lembretes. Para encerrar, use “Sair” no menu da bandeja.", "Al cerrar la ventana, la app sigue activa en la bandeja para avisarte de los recordatorios. Para salir, usa “Salir” en el menú de la bandeja.";
     close_to_tray_desc_no_tray: "The system tray is not available in this environment, so the app will need to exit when the window is closed.", "A bandeja do sistema não está disponível neste ambiente, então o app precisará ser encerrado ao fechar a janela.", "La bandeja del sistema no está disponible en este entorno, así que la app tendrá que cerrarse al cerrar la ventana.";
     tray_unavailable_tip: "System tray unavailable", "Bandeja do sistema indisponível", "Bandeja del sistema no disponible";
+    section_notification_delivery: "NOTIFICATIONS", "NOTIFICAÇÕES", "NOTIFICACIONES";
+    notification_delivery_title: "How notifications are shown", "Como as notificações são exibidas", "Cómo se muestran las notificaciones";
+    notification_delivery_desc: "Choose whether local alerts appear as Windows notifications, in-app popups, or both. Free game alerts use the same delivery choice.", "Escolha se os avisos locais aparecem como notificações do Windows, popups no app ou ambos. Os alertas de jogos grátis usam a mesma escolha.", "Elige si los avisos locales aparecen como notificaciones de Windows, ventanas emergentes en la app o ambos. Los avisos de juegos gratis usan la misma elección.";
+    notification_delivery_both: "Both", "Ambos", "Ambos";
+    notification_delivery_system: "Windows only", "Somente Windows", "Solo Windows";
+    notification_delivery_app: "App only", "Somente app", "Solo app";
+    notification_open_title: "Open Memori when notified", "Abrir o Memori ao notificar", "Abrir Memori al notificar";
+    notification_open_desc: "Bring the Memori window to the front when a local notification arrives. Off by default so alerts do not interrupt what you are doing.", "Trazer a janela do Memori para a frente quando uma notificação local chegar. Desligado por padrão para os avisos não interromperem o que você está fazendo.", "Traer la ventana de Memori al frente cuando llegue una notificación local. Desactivado de forma predeterminada para que los avisos no interrumpan lo que estás haciendo.";
+    notification_open_unavailable: "Available only when app popups are included in notification delivery.", "Disponível apenas quando os popups do app estão incluídos na entrega das notificações.", "Disponible solo cuando las ventanas emergentes de la app están incluidas en la entrega de notificaciones.";
     section_appearance: "APPEARANCE", "APARÊNCIA", "APARIENCIA";
     theme_title: "App theme", "Tema do app", "Tema de la app";
     theme_desc: "Switch between the dark (Epic-inspired) and light themes right away.", "Alterne entre o tema escuro (inspirado na Epic) e o tema claro na hora.", "Cambia entre el tema oscuro (inspirado en Epic) y el tema claro al instante.";

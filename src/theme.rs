@@ -235,6 +235,11 @@ pub fn success_soft() -> Color32 {
     alpha(palette.success, if palette.dark { 32 } else { 24 })
 }
 
+/// Verde do selo "FREE" nos cartões de jogos grátis (igual nos dois temas).
+pub fn free_tag_bg() -> Color32 {
+    Color32::from_rgb(0x22, 0xA8, 0x62)
+}
+
 pub fn cyan_soft() -> Color32 {
     let palette = p();
     alpha(palette.cyan, if palette.dark { 30 } else { 22 })

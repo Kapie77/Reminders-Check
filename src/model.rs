@@ -611,6 +611,38 @@ impl NotificationKind {
     ];
 }
 
+/// Onde as notificações locais são entregues ao usuário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationDelivery {
+    /// Notificação do sistema (Windows) e popup dentro do app.
+    #[default]
+    Both,
+    /// Apenas notificação do sistema (Windows).
+    System,
+    /// Apenas popup dentro do app.
+    App,
+}
+
+impl NotificationDelivery {
+    pub const ALL: [NotificationDelivery; 3] = [
+        NotificationDelivery::Both,
+        NotificationDelivery::System,
+        NotificationDelivery::App,
+    ];
+
+    pub fn includes_system(self) -> bool {
+        matches!(
+            self,
+            NotificationDelivery::Both | NotificationDelivery::System
+        )
+    }
+
+    pub fn includes_app(self) -> bool {
+        matches!(self, NotificationDelivery::Both | NotificationDelivery::App)
+    }
+}
+
 /// Registro de uma notificação que já foi exibida ao usuário.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotificationRecord {
@@ -768,6 +800,12 @@ pub struct Settings {
     /// Sons das notificações (lembrete, calendário e jogo grátis).
     #[serde(default)]
     pub notification_sounds: NotificationSounds,
+    /// Onde as notificações locais são entregues (padrão: sistema e app).
+    #[serde(default)]
+    pub notification_delivery: NotificationDelivery,
+    /// Abrir/focar a janela do app quando uma notificação local chegar.
+    #[serde(default)]
+    pub show_window_on_notify: bool,
 }
 
 impl Default for Settings {
@@ -784,6 +822,8 @@ impl Default for Settings {
             calendar_seeded: false,
             free_games: FreeGamesSettings::default(),
             notification_sounds: NotificationSounds::default(),
+            notification_delivery: NotificationDelivery::Both,
+            show_window_on_notify: false,
         }
     }
 }
@@ -1027,6 +1067,8 @@ mod tests {
         assert_eq!(settings.theme, ThemeMode::Dark);
         assert!(!settings.remote.telegram.enabled);
         assert!(!settings.remote.discord.enabled);
+        assert_eq!(settings.notification_delivery, NotificationDelivery::Both);
+        assert!(!settings.show_window_on_notify);
 
         // Arquivo antigo, sem os campos novos, recebe os padrões.
         let old: Store = serde_json::from_str(r#"{"version":1,"reminders":[]}"#).unwrap();
@@ -1034,6 +1076,27 @@ mod tests {
         assert!(old.settings.close_to_tray);
         assert_eq!(old.settings.language, Language::En);
         assert_eq!(old.settings.theme, ThemeMode::Dark);
+        assert_eq!(
+            old.settings.notification_delivery,
+            NotificationDelivery::Both
+        );
+        assert!(!old.settings.show_window_on_notify);
+    }
+
+    #[test]
+    fn notification_delivery_serializes_and_reports_channels() {
+        let both = NotificationDelivery::default();
+        assert!(both.includes_system());
+        assert!(both.includes_app());
+        assert!(!NotificationDelivery::System.includes_app());
+        assert!(NotificationDelivery::System.includes_system());
+        assert!(NotificationDelivery::App.includes_app());
+        assert!(!NotificationDelivery::App.includes_system());
+
+        let json = serde_json::to_string(&NotificationDelivery::App).unwrap();
+        assert_eq!(json, "\"app\"");
+        let back: NotificationDelivery = serde_json::from_str("\"system\"").unwrap();
+        assert_eq!(back, NotificationDelivery::System);
     }
 
     #[test]

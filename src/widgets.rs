@@ -685,25 +685,54 @@ pub fn progress_bar(ui: &mut Ui, fraction: f32, color: Color32, height: f32) {
 // ---------------------------------------------------------------------------
 
 pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    toggle_enabled(ui, on, true, label)
+}
+
+/// Toggle com estado habilitado/desabilitado explícito.
+pub fn toggle_enabled(ui: &mut Ui, on: &mut bool, enabled: bool, label: &str) -> Response {
     let size = vec2(46.0, 26.0);
-    let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
-    if response.clicked() {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, mut response) = ui.allocate_exact_size(size, sense);
+    if enabled && response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
+    let active = *on && enabled;
     let t = ui
         .ctx()
-        .animate_bool_with_time(response.id.with("t"), *on, 0.14);
-    let track = theme::blend(theme::p().toggle_track, theme::p().accent, t);
+        .animate_bool_with_time(response.id.with("t"), active, 0.14);
+    let palette = theme::p();
+    let track_off = if enabled {
+        palette.toggle_track
+    } else {
+        theme::alpha(palette.toggle_track, 110)
+    };
+    let track_on = if enabled {
+        palette.accent
+    } else {
+        theme::alpha(palette.accent, 80)
+    };
+    let track = theme::blend(track_off, track_on, t);
     let painter = ui.painter().clone();
     painter.rect_filled(rect, CornerRadius::same(13), track);
     let pad = 3.0;
     let r = rect.height() / 2.0 - pad;
     let x = rect.left() + pad + r + (rect.width() - 2.0 * pad - 2.0 * r) * t;
-    painter.circle_filled(pos2(x, rect.center().y), r, theme::WHITE);
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let thumb = if enabled {
+        theme::WHITE
+    } else {
+        theme::alpha(theme::WHITE, 150)
+    };
+    painter.circle_filled(pos2(x, rect.center().y), r, thumb);
+    if enabled {
+        response = response.on_hover_cursor(CursorIcon::PointingHand);
+    }
     let owned = label.to_string();
-    response.widget_info(|| WidgetInfo::labeled(Role::CheckBox, *on, owned.clone()));
+    response.widget_info(|| WidgetInfo::labeled(Role::CheckBox, enabled, owned.clone()));
     response
 }
 

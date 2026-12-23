@@ -69,6 +69,15 @@ fn main() -> eframe::Result {
         .with_inner_size([1200.0, 780.0])
         .with_min_inner_size([960.0, 640.0]);
 
+    // No Windows, o ícone vem do recurso embutido no executável e o
+    // ViewportCommand::Icon atualiza o selo de pendências. O eframe tenta fixar
+    // o ícone do viewport uma vez, sobrescrevendo esse selo; um IconData vazio
+    // desativa essa sobrescrita. Nos demais sistemas mantemos o PNG explícito.
+    #[cfg(target_os = "windows")]
+    {
+        viewport = viewport.with_icon(std::sync::Arc::new(egui::IconData::default()));
+    }
+    #[cfg(not(target_os = "windows"))]
     if let Ok(icon) = eframe::icon_data::from_png_bytes(ICON_PNG) {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
