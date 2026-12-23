@@ -760,6 +760,14 @@ impl Tr {
         }
     }
 
+    pub fn completed_toast(&self, title: &str) -> String {
+        match self.lang {
+            Language::En => format!("“{title}” completed."),
+            Language::PtBr => format!("“{title}” concluído."),
+            Language::Es => format!("“{title}” completado."),
+        }
+    }
+
     pub fn resumed_due(&self, title: &str) -> String {
         match self.lang {
             Language::En => format!("“{title}” resumed — it is already overdue."),
@@ -1636,6 +1644,8 @@ define_tr! {
 
     // ----- Cartão de lembrete -----
     status_paused: "Paused", "Pausado", "Pausado";
+    status_completed: "Completed", "Concluído", "Completado";
+    one_time_chip: "One-time", "Único", "Único";
     status_due: "Overdue", "Vencido", "Vencido";
     status_soon: "Soon", "Em breve", "Pronto";
     open_link_hint: "Open link in browser", "Abrir link no navegador", "Abrir enlace en el navegador";
@@ -1659,6 +1669,8 @@ define_tr! {
     link_hint: "https://... (opens in the browser with one click)", "https://... (abre no navegador com um clique)", "https://... (se abre en el navegador con un clic)";
     label_frequency: "Frequency", "Frequência", "Frecuencia";
     every_prefix: "every", "a cada", "cada";
+    one_time_toggle_title: "Remind me only once", "Avisar apenas uma vez", "Avisarme solo una vez";
+    one_time_toggle_desc: "Sends a single alert at the scheduled time. When you mark it as done, the reminder is completed and does not start a new cycle.", "Envia um único aviso no horário programado. Ao marcar como conferido, o lembrete é concluído e não inicia um novo ciclo.", "Envía un solo aviso a la hora programada. Al marcarlo como hecho, el recordatorio se completa y no inicia un nuevo ciclo.";
     repeat_toggle_title: "Repeat alert until I check it", "Repetir o aviso até eu conferir", "Repetir el aviso hasta que lo marque";
     repeat_toggle_desc: "If you have not marked it as done yet, the app alerts you again.", "Se você ainda não tiver marcado como conferido, o app avisa de novo.", "Si aún no lo has marcado como hecho, la app te avisa de nuevo.";
     minutes_word: "minutes", "minutos", "minutos";
@@ -1750,7 +1762,7 @@ define_tr! {
     sound_remove_custom: "Remove custom file", "Remover arquivo próprio", "Quitar archivo propio";
     sound_file_dialog_title: "Choose notification sound", "Escolher som da notificação", "Elegir sonido de la notificación";
     sound_file_filter: "Audio files", "Arquivos de áudio", "Archivos de audio";
-    sound_file_hint: "Pick an audio file from your computer (WAV, MP3 and other formats supported by your system). It replaces the built-in sound for this notification type.", "Escolha um arquivo de áudio do seu computador (WAV, MP3 e outros formatos compatíveis com o sistema). Ele substitui o som padrão deste tipo de notificação.", "Elige un archivo de audio de tu equipo (WAV, MP3 y otros formatos compatibles con tu sistema). Reemplaza el sonido predeterminado de este tipo de notificación.";
+    sound_file_hint: "Pick an audio file from your computer (WAV, MP3 and other formats supported by your system). It replaces the built-in sound for this notification type. Built-in notification sounds were generated with Eleven Labs Sound Effects.", "Escolha um arquivo de áudio do seu computador (WAV, MP3 e outros formatos compatíveis com o sistema). Ele substitui o som padrão deste tipo de notificação. Os sons padrão das notificações foram gerados com Eleven Labs Sound Effects.", "Elige un archivo de audio de tu equipo (WAV, MP3 y otros formatos compatibles con tu sistema). Reemplaza el sonido predeterminado de este tipo de notificación. Los sonidos predeterminados de las notificaciones se generaron con Eleven Labs Sound Effects.";
     sound_custom_missing: "The selected audio file could not be found; using the built-in sound instead.", "O arquivo de áudio escolhido não foi encontrado; usando o som padrão.", "No se encontró el archivo de audio elegido; se usará el sonido predeterminado.";
     sound_custom_saved: "Custom sound saved.", "Som próprio salvo.", "Sonido propio guardado.";
     section_notifications: "REMOTE NOTIFICATIONS", "NOTIFICAÇÕES REMOTAS", "NOTIFICACIONES REMOTAS";

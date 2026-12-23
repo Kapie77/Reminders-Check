@@ -113,6 +113,10 @@ pub fn sanitize_reminders(reminders: &mut [Reminder], tr: &Tr) {
         r.notes = r.notes.trim().to_string();
         r.link = r.link.trim().to_string();
         r.interval_value = r.interval_value.max(1);
+        if r.one_time {
+            r.repeat_every_minutes = 0;
+            r.repeat_max = 0;
+        }
         if r.repeat_max > 0 && r.repeat_every_minutes == 0 {
             r.repeat_max = 0;
         }

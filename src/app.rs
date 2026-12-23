@@ -308,6 +308,7 @@ struct EditorState {
     link: String,
     interval_value: u32,
     interval_unit: IntervalUnit,
+    one_time: bool,
     repeat_enabled: bool,
     repeat_every_minutes: u32,
     repeat_extra: u32,
@@ -326,6 +327,7 @@ impl EditorState {
             link: String::new(),
             interval_value: 6,
             interval_unit: IntervalUnit::Months,
+            one_time: false,
             repeat_enabled: false,
             repeat_every_minutes: 15,
             repeat_extra: 3,
@@ -344,6 +346,7 @@ impl EditorState {
             link: reminder.link.clone(),
             interval_value: reminder.interval_value.max(1),
             interval_unit: reminder.interval_unit,
+            one_time: reminder.one_time,
             repeat_enabled,
             repeat_every_minutes: if repeat_enabled {
                 reminder.repeat_every_minutes.max(1)
@@ -1766,6 +1769,7 @@ impl RemindersApp {
             return;
         };
         reminder.check(now);
+        let completed = reminder.is_completed();
         let title = reminder.title.clone();
         let next_due = reminder.next_due();
         self.reminder_popups.retain(|queued| queued.id != id);
@@ -1773,10 +1777,14 @@ impl RemindersApp {
         let tr = self.tr();
         let date_format = self.store.settings.date_format;
         let time_format = self.store.settings.time_format;
-        let message = tr.checked_toast(
-            &title,
-            &tr.format_local_full_with(next_due, date_format, time_format),
-        );
+        let message = if completed {
+            tr.completed_toast(&title)
+        } else {
+            tr.checked_toast(
+                &title,
+                &tr.format_local_full_with(next_due, date_format, time_format),
+            )
+        };
         self.toast(ToastKind::Success, message);
     }
 
@@ -2167,7 +2175,10 @@ impl RemindersApp {
             let notes = editor.notes.trim().to_string();
             let interval_value = editor.interval_value.clamp(1, 9999);
             let interval_unit = editor.interval_unit;
-            let (repeat_every, repeat_max) = if editor.repeat_enabled {
+            let one_time = editor.one_time;
+            let (repeat_every, repeat_max) = if one_time {
+                (0, 0)
+            } else if editor.repeat_enabled {
                 (
                     editor.repeat_every_minutes.clamp(1, 43_200),
                     editor.repeat_extra.clamp(1, 100),
@@ -2183,13 +2194,23 @@ impl RemindersApp {
                 link,
                 interval_value,
                 interval_unit,
+                one_time,
                 repeat_every,
                 repeat_max,
             )
         };
 
-        let (target, title, notes, link, interval_value, interval_unit, repeat_every, repeat_max) =
-            prepared;
+        let (
+            target,
+            title,
+            notes,
+            link,
+            interval_value,
+            interval_unit,
+            one_time,
+            repeat_every,
+            repeat_max,
+        ) = prepared;
 
         let mut toast_message: Option<String> = None;
 
@@ -2204,7 +2225,8 @@ impl RemindersApp {
                     repeat_every,
                     repeat_max,
                     now,
-                );
+                )
+                .with_one_time(one_time);
                 let next_due = reminder.next_due();
                 self.store.reminders.push(reminder);
                 let date_format = self.store.settings.date_format;
@@ -2218,6 +2240,7 @@ impl RemindersApp {
                 if let Some(reminder) = self.store.reminders.iter_mut().find(|r| r.id == id) {
                     let schedule_changed = reminder.interval_value != interval_value
                         || reminder.interval_unit != interval_unit
+                        || reminder.one_time != one_time
                         || reminder.repeat_every_minutes != repeat_every
                         || reminder.repeat_max != repeat_max;
                     reminder.title = title.clone();
@@ -2225,11 +2248,15 @@ impl RemindersApp {
                     reminder.link = link;
                     reminder.interval_value = interval_value;
                     reminder.interval_unit = interval_unit;
+                    reminder.one_time = one_time;
                     reminder.repeat_every_minutes = repeat_every;
                     reminder.repeat_max = repeat_max;
                     if schedule_changed {
                         reminder.notified = 0;
                         reminder.next_notification_at = None;
+                        if reminder.one_time && !reminder.active {
+                            reminder.active = true;
+                        }
                     }
                     toast_message = Some(tr.updated_toast(&title));
                 }
@@ -2471,18 +2498,6 @@ impl RemindersApp {
             )
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "v{}  •  {}",
-                            storage::APP_VERSION,
-                            tr.license_short
-                        ))
-                        .font(theme::regular(11.5))
-                        .color(theme::p().faint),
-                    );
-                });
-                ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let dots_size = 36.0;
@@ -2507,33 +2522,42 @@ impl RemindersApp {
                         self.settings_open = true;
                         self.settings_tab = SettingsTab::All;
                     }
-                    let dots = widgets::icon_button(ui, "⋮", ButtonKind::Secondary, dots_size)
+                    let dots = widgets::three_dots_button(ui, ButtonKind::Secondary, dots_size)
                         .on_hover_text(tr.menu_more_actions);
+                    let menu_frame = egui::Frame::menu(ui.style()).inner_margin(Margin::same(6));
                     egui::Popup::menu(&dots)
-                        .frame(
-                            egui::Frame::new()
-                                .fill(theme::p().surface_2)
-                                .corner_radius(theme::rounded(10))
-                                .inner_margin(Margin::same(6))
-                                .stroke(Stroke::new(1.0, theme::p().border)),
-                        )
-                        .width(180.0)
+                        .align(egui::RectAlign::TOP_END)
+                        .gap(6.0)
+                        .frame(menu_frame)
+                        .width(188.0)
                         .show(|ui| {
-                            ui.set_min_width(164.0);
-                            if widgets::button_full(ui, tr.menu_import, ButtonKind::Ghost, 32.0)
+                            ui.set_min_width(174.0);
+                            if widgets::button_full(ui, tr.menu_import, ButtonKind::MenuItem, 34.0)
                                 .clicked()
                             {
                                 menu_import = true;
                                 ui.close();
                             }
                             ui.add_space(2.0);
-                            if widgets::button_full(ui, tr.menu_export, ButtonKind::Ghost, 32.0)
+                            if widgets::button_full(ui, tr.menu_export, ButtonKind::MenuItem, 34.0)
                                 .clicked()
                             {
                                 menu_export = true;
                                 ui.close();
                             }
                         });
+                });
+                ui.add_space(8.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "v{}  •  {}",
+                            storage::APP_VERSION,
+                            tr.license_short
+                        ))
+                        .font(theme::regular(11.5))
+                        .color(theme::p().faint),
+                    );
                 });
             });
 
@@ -4857,8 +4881,9 @@ fn reminder_card_ui(
     date_format: DateFormat,
     time_format: TimeFormat,
 ) -> Option<CardAction> {
+    let completed = reminder.is_completed();
     let due = reminder.is_due(now);
-    let paused = !reminder.active;
+    let paused = !reminder.active && !completed;
     let total = reminder.notifications_per_cycle();
     let palette = theme::p();
 
@@ -4892,7 +4917,9 @@ fn reminder_card_ui(
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 // Selo com ícone do estado
-                let (badge_glyph, badge_fg, badge_bg) = if due {
+                let (badge_glyph, badge_fg, badge_bg) = if completed {
+                    ("✓", palette.success_fg, palette.success)
+                } else if due {
                     ("⏰", theme::WHITE, palette.danger_solid)
                 } else if paused {
                     ("⏸", theme::p().muted, theme::p().surface_2)
@@ -4908,7 +4935,9 @@ fn reminder_card_ui(
                     ui.horizontal(|ui| {
                         ui.set_width(row_width);
                         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                            let (pill_bg, pill_fg) = if due {
+                            let (pill_bg, pill_fg) = if completed {
+                                (palette.success, palette.success_fg)
+                            } else if due {
                                 (palette.danger_solid, theme::WHITE)
                             } else if paused {
                                 (theme::p().surface_2, theme::p().muted)
@@ -4926,7 +4955,7 @@ fn reminder_card_ui(
                                         Label::new(
                                             RichText::new(&reminder.title)
                                                 .font(theme::semibold(16.5))
-                                                .color(if paused {
+                                                .color(if paused || completed {
                                                     theme::p().text_soft
                                                 } else {
                                                     theme::p().text
@@ -4966,7 +4995,15 @@ fn reminder_card_ui(
                             theme::accent_soft(),
                             None,
                         );
-                        if let Some(repeat) = reminder.repeat_phrase(tr) {
+                        if reminder.one_time {
+                            widgets::chip(
+                                ui,
+                                &format!("🎯  {}", tr.one_time_chip),
+                                theme::p().cyan,
+                                theme::cyan_soft(),
+                                None,
+                            );
+                        } else if let Some(repeat) = reminder.repeat_phrase(tr) {
                             widgets::chip(
                                 ui,
                                 &format!("⏱  {repeat}"),
@@ -4994,7 +5031,9 @@ fn reminder_card_ui(
 
                     // Barra de progresso do ciclo
                     ui.add_space(12.0);
-                    let bar_color = if due {
+                    let bar_color = if completed {
+                        palette.success
+                    } else if due {
                         palette.danger_solid
                     } else if paused {
                         theme::p().faint
@@ -5005,44 +5044,50 @@ fn reminder_card_ui(
 
                     // Próximo lembrete + contagem regressiva
                     ui.add_space(9.0);
-                    let due_text = tr.next_reminder_label(&tr.format_local_full_with(
-                        reminder.next_due(),
-                        date_format,
-                        time_format,
-                    ));
-                    let countdown = reminder.countdown_label(now, tr);
-                    let countdown_color = if due {
-                        if palette.dark {
-                            palette.danger_bright
-                        } else {
-                            palette.danger_pressed
-                        }
-                    } else if paused {
-                        theme::p().faint
-                    } else {
-                        theme::p().cyan
-                    };
-                    ui.horizontal(|ui| {
+                    if completed {
                         ui.label(
-                            RichText::new(due_text)
+                            RichText::new(tr.status_completed)
                                 .font(theme::medium(12.5))
-                                .color(if due {
+                                .color(theme::p().muted),
+                        );
+                    } else {
+                        let due_text = tr.next_reminder_label(&tr.format_local_full_with(
+                            reminder.next_due(),
+                            date_format,
+                            time_format,
+                        ));
+                        let countdown = reminder.countdown_label(now, tr);
+                        let countdown_color = if due {
+                            if palette.dark {
+                                palette.danger_bright
+                            } else {
+                                palette.danger_pressed
+                            }
+                        } else if paused {
+                            theme::p().faint
+                        } else {
+                            theme::p().cyan
+                        };
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(due_text).font(theme::medium(12.5)).color(
+                                if due {
                                     palette.text_soft
                                 } else {
                                     palette.muted
-                                }),
-                        );
-                        ui.label(
-                            RichText::new("•")
-                                .font(theme::regular(12.5))
-                                .color(theme::p().faint),
-                        );
-                        ui.label(
-                            RichText::new(countdown)
-                                .font(theme::semibold(12.5))
-                                .color(countdown_color),
-                        );
-                    });
+                                },
+                            ));
+                            ui.label(
+                                RichText::new("•")
+                                    .font(theme::regular(12.5))
+                                    .color(theme::p().faint),
+                            );
+                            ui.label(
+                                RichText::new(countdown)
+                                    .font(theme::semibold(12.5))
+                                    .color(countdown_color),
+                            );
+                        });
+                    }
 
                     // Ações
                     ui.add_space(8.0);
@@ -5056,16 +5101,18 @@ fn reminder_card_ui(
                             {
                                 action = Some(CardAction::Delete(reminder.id));
                             }
-                            let (pause_glyph, pause_tip) = if reminder.active {
-                                ("⏸", tr.pause_hint)
-                            } else {
-                                ("▶", tr.resume_hint)
-                            };
-                            if widgets::icon_button(ui, pause_glyph, ButtonKind::Ghost, 36.0)
-                                .on_hover_text(pause_tip)
-                                .clicked()
-                            {
-                                action = Some(CardAction::Toggle(reminder.id));
+                            if !completed {
+                                let (pause_glyph, pause_tip) = if reminder.active {
+                                    ("⏸", tr.pause_hint)
+                                } else {
+                                    ("▶", tr.resume_hint)
+                                };
+                                if widgets::icon_button(ui, pause_glyph, ButtonKind::Ghost, 36.0)
+                                    .on_hover_text(pause_tip)
+                                    .clicked()
+                                {
+                                    action = Some(CardAction::Toggle(reminder.id));
+                                }
                             }
                             if widgets::button_sized(
                                 ui,
@@ -5078,15 +5125,16 @@ fn reminder_card_ui(
                             {
                                 action = Some(CardAction::Edit(reminder.id));
                             }
-                            if widgets::button_sized(
-                                ui,
-                                &format!("✔  {}", tr.checked),
-                                ButtonKind::Success,
-                                36.0,
-                                13.0,
-                            )
-                            .on_hover_text(tr.checked_hint)
-                            .clicked()
+                            if !completed
+                                && widgets::button_sized(
+                                    ui,
+                                    &format!("✔  {}", tr.checked),
+                                    ButtonKind::Success,
+                                    36.0,
+                                    13.0,
+                                )
+                                .on_hover_text(tr.checked_hint)
+                                .clicked()
                             {
                                 action = Some(CardAction::Check(reminder.id));
                             }
@@ -5662,24 +5710,29 @@ impl RemindersApp {
                                     });
                                 });
 
-                            // Repetição do aviso
+                            // Aviso único
                             ui.add_space(14.0);
                             ui.horizontal(|ui| {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    widgets::toggle(
+                                    if widgets::toggle(
                                         ui,
-                                        &mut editor.repeat_enabled,
-                                        tr.repeat_toggle_title,
-                                    );
+                                        &mut editor.one_time,
+                                        tr.one_time_toggle_title,
+                                    )
+                                    .changed()
+                                        && editor.one_time
+                                    {
+                                        editor.repeat_enabled = false;
+                                    }
                                     ui.add_space(4.0);
                                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                                         ui.label(
-                                            RichText::new(tr.repeat_toggle_title)
+                                            RichText::new(tr.one_time_toggle_title)
                                                 .font(theme::semibold(13.5))
                                                 .color(theme::p().text),
                                         );
                                         ui.label(
-                                            RichText::new(tr.repeat_toggle_desc)
+                                            RichText::new(tr.one_time_toggle_desc)
                                                 .font(theme::regular(12.0))
                                                 .color(theme::p().muted),
                                         );
@@ -5687,69 +5740,100 @@ impl RemindersApp {
                                 });
                             });
 
-                            if editor.repeat_enabled {
-                                ui.add_space(10.0);
-                                egui::Frame::new()
-                                    .fill(theme::p().surface_2)
-                                    .corner_radius(theme::rounded(12))
-                                    .inner_margin(Margin::symmetric(14, 12))
-                                    .stroke(Stroke::new(1.0, theme::p().border))
-                                    .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.label(
-                                                RichText::new(capitalize_first(tr.every_prefix))
-                                                    .font(theme::regular(13.0))
-                                                    .color(theme::p().text_soft),
-                                            );
-                                            widgets::number_input(
-                                                ui,
-                                                &mut editor.repeat_every_minutes,
-                                                58.0,
-                                                1..=43_200,
-                                            );
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "{}  ({})",
-                                                    tr.minutes_word,
-                                                    tr.humanize_minutes(
-                                                        editor.repeat_every_minutes
-                                                    )
-                                                ))
-                                                .font(theme::regular(13.0))
-                                                .color(theme::p().text_soft),
-                                            );
-                                        });
-                                        ui.add_space(8.0);
-                                        ui.horizontal(|ui| {
-                                            ui.label(
-                                                RichText::new(tr.repeat_more_label)
-                                                    .font(theme::regular(13.0))
-                                                    .color(theme::p().text_soft),
-                                            );
-                                            widgets::number_input(
-                                                ui,
-                                                &mut editor.repeat_extra,
-                                                50.0,
-                                                1..=100,
-                                            );
-                                            let extra = editor.repeat_extra.clamp(1, 100);
-                                            ui.label(
-                                                RichText::new(tr.repeat_more_suffix(extra))
-                                                    .font(theme::regular(13.0))
-                                                    .color(theme::p().text_soft),
-                                            );
-                                        });
-                                        ui.add_space(6.0);
-                                        ui.label(
-                                            RichText::new(tr.repeat_total(
-                                                1 + editor.repeat_extra.clamp(1, 100),
-                                                editor.repeat_extra.clamp(1, 100),
-                                                &tr.humanize_minutes(editor.repeat_every_minutes),
-                                            ))
-                                            .font(theme::regular(12.0))
-                                            .color(theme::p().muted),
+                            if !editor.one_time {
+                                // Repetição do aviso
+                                ui.add_space(14.0);
+                                ui.horizontal(|ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        widgets::toggle(
+                                            ui,
+                                            &mut editor.repeat_enabled,
+                                            tr.repeat_toggle_title,
                                         );
+                                        ui.add_space(4.0);
+                                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                                            ui.label(
+                                                RichText::new(tr.repeat_toggle_title)
+                                                    .font(theme::semibold(13.5))
+                                                    .color(theme::p().text),
+                                            );
+                                            ui.label(
+                                                RichText::new(tr.repeat_toggle_desc)
+                                                    .font(theme::regular(12.0))
+                                                    .color(theme::p().muted),
+                                            );
+                                        });
                                     });
+                                });
+
+                                if editor.repeat_enabled {
+                                    ui.add_space(10.0);
+                                    egui::Frame::new()
+                                        .fill(theme::p().surface_2)
+                                        .corner_radius(theme::rounded(12))
+                                        .inner_margin(Margin::symmetric(14, 12))
+                                        .stroke(Stroke::new(1.0, theme::p().border))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(capitalize_first(
+                                                        tr.every_prefix,
+                                                    ))
+                                                    .font(theme::regular(13.0))
+                                                    .color(theme::p().text_soft),
+                                                );
+                                                widgets::number_input(
+                                                    ui,
+                                                    &mut editor.repeat_every_minutes,
+                                                    58.0,
+                                                    1..=43_200,
+                                                );
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{}  ({})",
+                                                        tr.minutes_word,
+                                                        tr.humanize_minutes(
+                                                            editor.repeat_every_minutes
+                                                        )
+                                                    ))
+                                                    .font(theme::regular(13.0))
+                                                    .color(theme::p().text_soft),
+                                                );
+                                            });
+                                            ui.add_space(8.0);
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(tr.repeat_more_label)
+                                                        .font(theme::regular(13.0))
+                                                        .color(theme::p().text_soft),
+                                                );
+                                                widgets::number_input(
+                                                    ui,
+                                                    &mut editor.repeat_extra,
+                                                    50.0,
+                                                    1..=100,
+                                                );
+                                                let extra = editor.repeat_extra.clamp(1, 100);
+                                                ui.label(
+                                                    RichText::new(tr.repeat_more_suffix(extra))
+                                                        .font(theme::regular(13.0))
+                                                        .color(theme::p().text_soft),
+                                                );
+                                            });
+                                            ui.add_space(6.0);
+                                            ui.label(
+                                                RichText::new(tr.repeat_total(
+                                                    1 + editor.repeat_extra.clamp(1, 100),
+                                                    editor.repeat_extra.clamp(1, 100),
+                                                    &tr.humanize_minutes(
+                                                        editor.repeat_every_minutes,
+                                                    ),
+                                                ))
+                                                .font(theme::regular(12.0))
+                                                .color(theme::p().muted),
+                                            );
+                                        });
+                                }
                             }
 
                             if let Some(error) = &editor.error {
@@ -6270,7 +6354,21 @@ impl RemindersApp {
                                     if editor.day > max_day {
                                         editor.day = max_day;
                                     }
-                                    widgets::number_input(ui, &mut editor.day, 44.0, 1..=max_day);
+                                    egui::ComboBox::from_id_salt(("event-day", editor.session))
+                                        .selected_text(
+                                            RichText::new(editor.day.to_string())
+                                                .color(theme::p().text),
+                                        )
+                                        .width(90.0)
+                                        .show_ui(ui, |ui| {
+                                            for day in 1..=max_day {
+                                                ui.selectable_value(
+                                                    &mut editor.day,
+                                                    day,
+                                                    day.to_string(),
+                                                );
+                                            }
+                                        });
                                 });
                             });
                         }
@@ -7891,7 +7989,7 @@ impl RemindersApp {
                                         widgets::number_input(
                                             ui,
                                             &mut check_interval,
-                                            84.0,
+                                            56.0,
                                             freegames::MIN_POLL_MINUTES
                                                 ..=freegames::MAX_POLL_MINUTES,
                                         );

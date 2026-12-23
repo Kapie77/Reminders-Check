@@ -78,6 +78,9 @@ pub struct Reminder {
     /// Quantas vezes o aviso é repetido além do primeiro.
     #[serde(default)]
     pub repeat_max: u32,
+    /// Aviso único: dispara uma vez e é concluído ao ser marcado como feito.
+    #[serde(default)]
+    pub one_time: bool,
     /// Quantos avisos já foram disparados no ciclo atual.
     #[serde(default)]
     pub notified: u32,
@@ -111,10 +114,25 @@ impl Reminder {
             active: true,
             repeat_every_minutes,
             repeat_max,
+            one_time: false,
             notified: 0,
             next_notification_at: None,
             created_at: now,
         }
+    }
+
+    pub fn with_one_time(mut self, one_time: bool) -> Self {
+        self.one_time = one_time;
+        if one_time {
+            self.repeat_every_minutes = 0;
+            self.repeat_max = 0;
+        }
+        self
+    }
+
+    /// Aviso único já concluído pelo botão "Conferido".
+    pub fn is_completed(&self) -> bool {
+        self.one_time && !self.active && self.notified > 0
     }
 
     /// Próxima data em que o lembrete vence.
@@ -129,6 +147,9 @@ impl Reminder {
 
     /// Fração do ciclo já percorrida (0.0 a 1.0). Vencido = 1.0.
     pub fn progress(&self, now: DateTime<Utc>) -> f32 {
+        if self.is_completed() {
+            return 1.0;
+        }
         if !self.active {
             return 0.0;
         }
@@ -148,7 +169,9 @@ impl Reminder {
 
     /// Total de avisos por ciclo (o primeiro + as repetições).
     pub fn notifications_per_cycle(&self) -> u32 {
-        if self.repeat_every_minutes > 0 {
+        if self.one_time {
+            1
+        } else if self.repeat_every_minutes > 0 {
             1 + self.repeat_max
         } else {
             1
@@ -157,7 +180,7 @@ impl Reminder {
 
     /// Resumo curto do plano de avisos, para exibição.
     pub fn repeat_phrase(&self, tr: &Tr) -> Option<String> {
-        if self.repeat_every_minutes == 0 || self.repeat_max == 0 {
+        if self.one_time || self.repeat_every_minutes == 0 || self.repeat_max == 0 {
             return None;
         }
         Some(tr.repeat_phrase(
@@ -167,14 +190,28 @@ impl Reminder {
     }
 
     /// Reinicia o ciclo: a contagem recomeça a partir de `now`.
+    /// Em um lembrete único, marca o aviso como concluído.
     pub fn check(&mut self, now: DateTime<Utc>) {
+        if self.one_time {
+            self.complete();
+            return;
+        }
         self.anchor = now;
         self.notified = 0;
         self.next_notification_at = None;
     }
 
+    fn complete(&mut self) {
+        self.active = false;
+        self.notified = self.notified.max(1);
+        self.next_notification_at = None;
+    }
+
     /// Descrição do tempo restante (ou atraso) em relação a `now`.
     pub fn countdown_label(&self, now: DateTime<Utc>, tr: &Tr) -> String {
+        if self.is_completed() {
+            return tr.status_completed.to_string();
+        }
         if !self.active {
             return tr.status_paused.to_string();
         }
@@ -188,6 +225,9 @@ impl Reminder {
 
     /// Rótulo curto para o "pill" de status.
     pub fn status_label(&self, now: DateTime<Utc>, tr: &Tr) -> String {
+        if self.is_completed() {
+            return tr.status_completed.to_string();
+        }
         if !self.active {
             return tr.status_paused.to_string();
         }
@@ -213,7 +253,7 @@ impl Reminder {
     /// Verifica se é hora de disparar um aviso. Se for, atualiza o estado
     /// interno e devolve quantos avisos já foram disparados no ciclo (incluindo este).
     pub fn take_due_notification(&mut self, now: DateTime<Utc>) -> Option<u32> {
-        if !self.active {
+        if !self.active || self.is_completed() {
             return None;
         }
         if now < self.next_due() {
@@ -991,7 +1031,9 @@ impl Store {
     pub fn sorted_reminders(&self, now: DateTime<Utc>) -> Vec<&Reminder> {
         let mut list: Vec<&Reminder> = self.reminders.iter().collect();
         list.sort_by_key(|r| {
-            let bucket = if !r.active {
+            let bucket = if r.is_completed() {
+                3
+            } else if !r.active {
                 2
             } else if r.is_due(now) {
                 0
@@ -1012,7 +1054,10 @@ impl Store {
     }
 
     pub fn paused_count(&self) -> usize {
-        self.reminders.iter().filter(|r| !r.active).count()
+        self.reminders
+            .iter()
+            .filter(|r| !r.active && !r.is_completed())
+            .count()
     }
 
     /// Eventos que acontecem na data informada, ordenados por horário.
@@ -1071,7 +1116,7 @@ impl Filter {
             Filter::All => true,
             Filter::Due => r.is_due(now),
             Filter::Active => r.active,
-            Filter::Paused => !r.active,
+            Filter::Paused => !r.active && !r.is_completed(),
         }
     }
 
@@ -1150,6 +1195,23 @@ mod tests {
         );
         assert_eq!(r.take_due_notification(due + Duration::minutes(90)), None);
         assert!(r.next_notification_at.is_none());
+    }
+
+    #[test]
+    fn one_time_reminder_fires_once_and_completes() {
+        let start = dt(2026, 1, 1, 0, 0);
+        let mut r = Reminder::new("Passport", "", "", 1, IntervalUnit::Days, 10, 2, start)
+            .with_one_time(true);
+        assert_eq!(r.notifications_per_cycle(), 1);
+        assert_eq!(r.repeat_every_minutes, 0);
+        assert_eq!(r.repeat_max, 0);
+        let due = r.next_due();
+        assert_eq!(r.take_due_notification(due), Some(1));
+        assert_eq!(r.take_due_notification(due + Duration::hours(1)), None);
+        r.check(due);
+        assert!(r.is_completed());
+        assert!(!r.is_due(due + Duration::hours(2)));
+        assert_eq!(r.take_due_notification(due + Duration::hours(3)), None);
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub enum ButtonKind {
     Primary,
     Secondary,
     Ghost,
+    MenuItem,
     Success,
     Danger,
     DangerGhost,
@@ -61,6 +62,13 @@ fn button_palette(kind: ButtonKind) -> ButtonPalette {
             hover: theme::p().surface_2,
             pressed: theme::p().surface_3,
             fg: theme::p().text_soft,
+            stroke: None,
+        },
+        ButtonKind::MenuItem => ButtonPalette {
+            bg: Color32::TRANSPARENT,
+            hover: theme::p().surface_3,
+            pressed: theme::p().secondary_pressed,
+            fg: theme::p().text,
             stroke: None,
         },
         ButtonKind::Success => ButtonPalette {
@@ -251,6 +259,55 @@ pub fn button_full(ui: &mut Ui, label: &str, kind: ButtonKind, height: f32) -> R
 
 pub fn icon_button(ui: &mut Ui, glyph: &str, kind: ButtonKind, size: f32) -> Response {
     button_core(ui, glyph, None, kind, size, size * 0.46, false, size, true)
+}
+
+/// Botão de ações com três pontos verticais desenhados diretamente, evitando
+/// glifos de fonte que ficam desalinhados ou cortados.
+pub fn three_dots_button(ui: &mut Ui, kind: ButtonKind, size: f32) -> Response {
+    let palette = button_palette(kind);
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+    let hover_t =
+        ui.ctx()
+            .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
+    let pressed = response.is_pointer_button_down_on();
+
+    let mut bg = theme::blend(palette.bg, palette.hover, hover_t);
+    if pressed {
+        bg = palette.pressed;
+    }
+    let radius = theme::rounded((size * 0.3).clamp(6.0, 13.0) as u8);
+    let painter = ui.painter().clone();
+    if bg.a() > 0 {
+        painter.rect_filled(rect, radius, bg);
+    }
+    if let Some(stroke) = palette.stroke {
+        painter.rect_stroke(rect, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    }
+    if kind == ButtonKind::Secondary {
+        let highlight = theme::alpha(theme::WHITE, (10.0 + 14.0 * hover_t) as u8);
+        painter.line_segment(
+            [
+                pos2(rect.left() + radius.nw as f32, rect.top() + 1.0),
+                pos2(rect.right() - radius.nw as f32, rect.top() + 1.0),
+            ],
+            Stroke::new(1.0, highlight),
+        );
+    }
+
+    let dot_radius = (size * 0.048).clamp(1.5, 2.0);
+    let spacing = dot_radius * 3.4;
+    let color = palette.fg;
+    for offset in [-spacing, 0.0, spacing] {
+        painter.circle_filled(
+            pos2(rect.center().x, rect.center().y + offset),
+            dot_radius,
+            color,
+        );
+    }
+
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "More actions".to_string()));
+    response
 }
 
 // ---------------------------------------------------------------------------
@@ -780,16 +837,20 @@ pub fn text_area(ui: &mut Ui, value: &mut String, hint: &str, rows: usize) -> Re
     )
 }
 
-/// Campo numérico com setas/arraste, dentro de uma moldura estilizada.
+/// Campo numérico somente de digitação, dentro de uma moldura estilizada.
 ///
-/// O `DragValue` pinta a própria moldura/estado por padrão. Aqui o estilo é
-/// isolado para deixar apenas a moldura externa, evitando a caixa duplicada.
+/// Não aceita arraste nem setas: apenas dígitos. O valor é aplicado quando o
+/// número digitado está dentro do intervalo e normalizado (com ajuste para o
+/// limite mais próximo) ao perder o foco ou pressionar Enter.
 pub fn number_input(
     ui: &mut Ui,
     value: &mut u32,
     width: f32,
     range: std::ops::RangeInclusive<u32>,
 ) -> Response {
+    let min = *range.start();
+    let max = *range.end();
+    let max_digits = max.to_string().len();
     Frame::new()
         .fill(theme::p().input)
         .corner_radius(theme::rounded(10))
@@ -797,30 +858,61 @@ pub fn number_input(
         .stroke(Stroke::new(1.0, theme::p().border))
         .show(ui, |ui| {
             ui.scope(|ui| {
+                let id = ui.next_auto_id();
+                ui.skip_ahead_auto_ids(1);
+                let was_focused = ui.memory(|memory| memory.has_focus(id));
+                let mut text = if was_focused {
+                    ui.data_mut(|data| data.get_temp::<String>(id))
+                        .unwrap_or_else(|| value.to_string())
+                } else {
+                    value.to_string()
+                };
+
                 let visuals = ui.visuals_mut();
-                visuals.extreme_bg_color = Color32::TRANSPARENT;
-                visuals.text_edit_bg_color = Some(Color32::TRANSPARENT);
-                // O texto selecionado no `DragValue` usa `selection.stroke`
-                // como cor; sem definir isto ele fica invisível.
                 visuals.selection.bg_fill = theme::alpha(theme::p().accent, 96);
                 visuals.selection.stroke = Stroke::new(1.0, theme::p().accent_hover);
-                for widget in [
-                    &mut visuals.widgets.inactive,
-                    &mut visuals.widgets.hovered,
-                    &mut visuals.widgets.active,
-                    &mut visuals.widgets.open,
-                ] {
-                    widget.bg_fill = Color32::TRANSPARENT;
-                    widget.weak_bg_fill = Color32::TRANSPARENT;
-                    widget.bg_stroke = Stroke::NONE;
-                    widget.expansion = 0.0;
-                }
                 ui.spacing_mut().interact_size.y = 26.0;
-                ui.spacing_mut().button_padding = vec2(4.0, 0.0);
-                ui.add_sized(
-                    [width, 26.0],
-                    egui::DragValue::new(value).range(range).speed(1.0),
-                )
+
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut text)
+                        .id(id)
+                        .font(theme::regular(13.5))
+                        .text_color(theme::p().text)
+                        .frame(Frame::NONE)
+                        .margin(Margin::symmetric(3, 4))
+                        .desired_width(width)
+                        .char_limit(max_digits)
+                        .align(egui::Align2::CENTER_CENTER),
+                );
+                let mut response = response;
+
+                if response.changed() {
+                    let filtered: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
+                    if filtered != text {
+                        text = filtered;
+                    }
+                    if let Ok(parsed) = text.parse::<u32>() {
+                        if parsed >= min && parsed <= max && parsed != *value {
+                            *value = parsed;
+                            response.mark_changed();
+                        }
+                    }
+                }
+
+                if response.lost_focus() {
+                    let parsed = text.parse::<u32>().unwrap_or(*value);
+                    let clamped = parsed.clamp(min, max);
+                    if clamped != *value {
+                        *value = clamped;
+                        response.mark_changed();
+                    }
+                    text = clamped.to_string();
+                } else if !response.has_focus() {
+                    text = value.to_string();
+                }
+
+                ui.data_mut(|data| data.insert_temp(id, text));
+                response
             })
             .inner
         })
