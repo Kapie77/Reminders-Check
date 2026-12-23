@@ -1393,6 +1393,17 @@ impl Tr {
         }
     }
 
+    pub fn popup_notifications_count(&self, n: usize) -> String {
+        match (self.lang, n == 1) {
+            (Language::En, true) => "1 notification".to_string(),
+            (Language::En, false) => format!("{n} notifications"),
+            (Language::PtBr, true) => "1 notificação".to_string(),
+            (Language::PtBr, false) => format!("{n} notificações"),
+            (Language::Es, true) => "1 notificación".to_string(),
+            (Language::Es, false) => format!("{n} notificaciones"),
+        }
+    }
+
     pub fn free_games_last_checked_line(&self, time: &str) -> String {
         format!("{}: {time}", self.free_games_last_checked)
     }
@@ -1777,6 +1788,7 @@ define_tr! {
     notify_category_free_game: "FREE GAME", "JOGO GRÁTIS", "JUEGO GRATIS";
     notify_category_info: "INFORMATION", "INFORMAÇÃO", "INFORMACIÓN";
     popup_reminder_open: "Open reminder", "Abrir lembrete", "Abrir recordatorio";
+    popup_notifications_title: "Notifications", "Notificações", "Notificaciones";
     nothing_to_export: "You do not have any reminders or calendar events to export yet.", "Você ainda não tem lembretes ou eventos de calendário para exportar.", "Aún no tienes recordatorios ni eventos de calendario para exportar.";
     import_empty_file: "The file contains no reminders or calendar events.", "O arquivo não contém lembretes nem eventos de calendário.", "El archivo no contiene recordatorios ni eventos de calendario.";
     autostart_on: "Memori will start with your computer, minimized in the tray.", "O Memori vai iniciar junto com o computador, minimizado na bandeja.", "Memori se iniciará con tu equipo, minimizado en la bandeja.";
@@ -1821,6 +1833,9 @@ define_tr! {
     label_day: "Day", "Dia", "Día";
     label_time: "Time", "Horário", "Hora";
     event_repeats_note: "A popup opens every year on this date and time.", "Um popup abre todo ano nesta data e horário.", "Se abre un popup cada año en esta fecha y hora.";
+    label_event_sound: "Sound (optional)", "Som (opcional)", "Sonido (opcional)";
+    event_sound_default: "Default", "Padrão", "Predeterminado";
+    event_sound_hint: "Leave on Default to use the calendar notification sound from Settings, or choose a specific sound for this event.", "Deixe em Padrão para usar o som de notificação de calendário das Configurações, ou escolha um som específico para este evento.", "Déjalo en Predeterminado para usar el sonido de notificación del calendario de Configuración, o elige un sonido específico para este evento.";
     label_event_image: "Image (optional)", "Imagem (opcional)", "Imagen (opcional)";
     event_image_choose: "Choose image...", "Escolher imagem...", "Elegir imagen...";
     event_image_remove: "Remove image", "Remover imagem", "Quitar imagen";

@@ -315,6 +315,13 @@ pub struct CalendarEvent {
     /// Imagem opcional como data URL (base64).
     #[serde(default)]
     pub image: Option<String>,
+    /// Som específico deste evento (opcional). Quando ausente, usa o som
+    /// padrão de eventos do calendário definido nas configurações.
+    #[serde(default)]
+    pub sound: Option<NotificationSound>,
+    /// Arquivo de áudio próprio opcional para este evento.
+    #[serde(default)]
+    pub sound_custom: Option<String>,
     /// Ano em que o popup já foi exibido por último.
     #[serde(default)]
     pub last_fired_year: Option<i32>,
@@ -351,6 +358,8 @@ impl CalendarEvent {
             hour: hour.min(23),
             minute: minute.min(59),
             image,
+            sound: None,
+            sound_custom: None,
             last_fired_year: None,
             source,
             created_at: now,
@@ -375,6 +384,8 @@ impl CalendarEvent {
             hour: hour.min(23),
             minute: minute.min(59),
             image,
+            sound: None,
+            sound_custom: None,
             last_fired_year: None,
             source,
             created_at: now,
@@ -1145,7 +1156,7 @@ mod tests {
     #[test]
     fn store_roundtrip_with_calendar_events() {
         let mut store = Store::default();
-        store.calendar_events.push(CalendarEvent::new_annual(
+        let mut event = CalendarEvent::new_annual(
             "Natal",
             "Feliz Natal!",
             12,
@@ -1155,7 +1166,10 @@ mod tests {
             None,
             Some("western".into()),
             dt(2026, 1, 1, 0, 0),
-        ));
+        );
+        event.sound = Some(NotificationSound::Bell);
+        event.sound_custom = Some("C:\\sounds\\natal.mp3".into());
+        store.calendar_events.push(event);
         let json = serde_json::to_string_pretty(&store).unwrap();
         let back: Store = serde_json::from_str(&json).unwrap();
         assert_eq!(back.calendar_events.len(), 1);
@@ -1163,6 +1177,11 @@ mod tests {
         assert_eq!(
             back.calendar_events[0].rule,
             CalendarRule::Annual { month: 12, day: 25 }
+        );
+        assert_eq!(back.calendar_events[0].sound, Some(NotificationSound::Bell));
+        assert_eq!(
+            back.calendar_events[0].sound_custom.as_deref(),
+            Some("C:\\sounds\\natal.mp3")
         );
 
         // Arquivo antigo, sem calendário, carrega vazio.

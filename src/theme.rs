@@ -230,6 +230,11 @@ pub fn danger_soft() -> Color32 {
     alpha(palette.danger, if palette.dark { 32 } else { 24 })
 }
 
+pub fn success_soft() -> Color32 {
+    let palette = p();
+    alpha(palette.success, if palette.dark { 32 } else { 24 })
+}
+
 pub fn cyan_soft() -> Color32 {
     let palette = p();
     alpha(palette.cyan, if palette.dark { 30 } else { 22 })

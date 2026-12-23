@@ -24,6 +24,14 @@ pub enum ButtonKind {
     DangerGhost,
 }
 
+/// Cor de destaque de um subitem da navegação lateral.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavTone {
+    Neutral,
+    Success,
+    Danger,
+}
+
 struct ButtonPalette {
     bg: Color32,
     hover: Color32,
@@ -344,9 +352,9 @@ pub fn nav_sub_item(
     label: &str,
     count: Option<usize>,
     selected: bool,
-    danger: bool,
+    tone: NavTone,
 ) -> Response {
-    nav_item_indented(ui, label, count, selected, danger, 22.0)
+    nav_item_indented(ui, label, count, selected, tone, 22.0)
 }
 
 fn nav_item_indented(
@@ -354,7 +362,7 @@ fn nav_item_indented(
     label: &str,
     count: Option<usize>,
     selected: bool,
-    danger: bool,
+    tone: NavTone,
     indent: f32,
 ) -> Response {
     let height = 30.0;
@@ -374,10 +382,15 @@ fn nav_item_indented(
     };
     painter.rect_filled(rect, radius, fill);
 
+    let tone_color = match tone {
+        NavTone::Neutral => None,
+        NavTone::Success => Some(palette.success),
+        NavTone::Danger => Some(palette.danger),
+    };
     let fg = if selected {
         palette.selected_fg
-    } else if danger {
-        palette.danger
+    } else if let Some(color) = tone_color {
+        color
     } else {
         palette.text_soft
     };
@@ -400,15 +413,15 @@ fn nav_item_indented(
     if let Some(n) = count {
         let badge_fg = if selected {
             palette.selected_badge_fg
-        } else if danger {
-            palette.danger
+        } else if let Some(color) = tone_color {
+            color
         } else {
             palette.muted
         };
         let badge_bg = if selected {
             palette.selected_badge_bg
-        } else if danger {
-            theme::alpha(palette.danger, 36)
+        } else if let Some(color) = tone_color {
+            theme::alpha(color, 36)
         } else {
             palette.surface_3
         };

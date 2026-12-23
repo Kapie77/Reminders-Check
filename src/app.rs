@@ -34,7 +34,7 @@ use crate::remote::{self, Channel};
 use crate::storage;
 use crate::theme::{self, ThemeMode};
 use crate::tray::{self, TrayCommand, TrayHandle};
-use crate::widgets::{self, ButtonKind};
+use crate::widgets::{self, ButtonKind, NavTone};
 use crate::{
     DISCORD_PNG, EPIC_GAMES_DARK_PNG, EPIC_GAMES_PNG, GITHUB_DARK_PNG, GITHUB_PNG, GOG_DARK_PNG,
     GOG_PNG, ICON_PNG, ITCH_IO_DARK_PNG, ITCH_IO_PNG, SIGNAL_PNG, STEAM_PNG, TELEGRAM_PNG,
@@ -59,6 +59,7 @@ enum DialogMode {
     ExportCalendar,
     ImportCalendar,
     EventImage,
+    EventSound,
     SoundFile(NotificationKind),
 }
 
@@ -151,6 +152,8 @@ struct EventEditorState {
     minute: u32,
     easter_offset: Option<i32>,
     image: Option<String>,
+    sound: Option<NotificationSound>,
+    sound_custom: Option<String>,
     error: Option<String>,
     focus_title: bool,
 }
@@ -168,6 +171,8 @@ impl EventEditorState {
             minute: 0,
             easter_offset: None,
             image: None,
+            sound: None,
+            sound_custom: None,
             error: None,
             focus_title: true,
         }
@@ -195,6 +200,8 @@ impl EventEditorState {
             minute: event.minute.min(59),
             easter_offset,
             image: event.image.clone(),
+            sound: event.sound,
+            sound_custom: event.sound_custom.clone(),
             error: None,
             focus_title: true,
         }
@@ -421,6 +428,18 @@ struct Fired {
     notes: String,
     link: String,
     seq: u32,
+}
+
+/// Ação disparada por um cartão da lista de notificações pendentes.
+enum PopupAction {
+    DismissEvent(Uuid),
+    OpenEvent(Uuid),
+    DismissReminder { id: Uuid, seq: u32 },
+    DoneReminder(Uuid),
+    OpenReminder(Uuid),
+    DismissGame(String),
+    OpenGame(String),
+    OpenLink(String),
 }
 
 enum RemoteEvent {
@@ -889,10 +908,12 @@ impl RemindersApp {
                 editor.hour.min(23),
                 editor.minute.min(59),
                 editor.image.clone(),
+                editor.sound,
+                editor.sound_custom.clone(),
             )
         };
 
-        let (target, title, description, rule, hour, minute, image) = prepared;
+        let (target, title, description, rule, hour, minute, image, sound, sound_custom) = prepared;
         let mut toast_message: Option<String> = None;
 
         match target {
@@ -905,6 +926,8 @@ impl RemindersApp {
                     hour,
                     minute,
                     image,
+                    sound,
+                    sound_custom,
                     last_fired_year: None,
                     source: None,
                     created_at: self.now,
@@ -923,6 +946,8 @@ impl RemindersApp {
                     event.hour = hour;
                     event.minute = minute;
                     event.image = image;
+                    event.sound = sound;
+                    event.sound_custom = sound_custom;
                     if schedule_changed {
                         event.last_fired_year = None;
                         event.suppress_if_passed_today(now_local);
@@ -1010,6 +1035,30 @@ impl RemindersApp {
         }
     }
 
+    fn begin_event_sound_pick(&mut self) {
+        let tr = self.tr();
+        let dialog = FileDialog::new()
+            .id(Id::unique("reminders-file-dialog"))
+            .default_size([900.0, 620.0])
+            .min_size([680.0, 460.0])
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .title(tr.sound_file_dialog_title)
+            .add_file_filter_extensions(
+                tr.sound_file_filter,
+                vec![
+                    "wav", "wave", "mp3", "ogg", "oga", "flac", "m4a", "aac", "wma", "opus", "mid",
+                    "midi",
+                ],
+            )
+            .default_file_filter(tr.sound_file_filter)
+            .labels(file_dialog_labels(tr));
+        self.file_dialog = Some(dialog);
+        self.dialog_mode = Some(DialogMode::EventSound);
+        if let Some(dialog) = self.file_dialog.as_mut() {
+            dialog.pick_file();
+        }
+    }
+
     fn begin_sound_pick(&mut self, kind: NotificationKind) {
         let tr = self.tr();
         let dialog = FileDialog::new()
@@ -1074,6 +1123,23 @@ impl RemindersApp {
                 self.toast(ToastKind::Error, message);
             }
         }
+    }
+
+    fn finish_event_sound(&mut self, path: &Path) {
+        if !path.is_file() {
+            let message = self.tr().sound_custom_missing;
+            self.toast(ToastKind::Error, message);
+            return;
+        }
+        let path_text = path.display().to_string();
+        if let Some(editor) = self.event_editor.as_mut() {
+            editor.sound = None;
+            editor.sound_custom = Some(path_text.clone());
+            editor.error = None;
+        }
+        crate::notify::play_sound(NotificationSound::Silent, Some(&path_text));
+        let message = self.tr().sound_custom_saved;
+        self.toast(ToastKind::Success, message);
     }
 
     fn finish_sound_pick(&mut self, kind: NotificationKind, path: &Path) {
@@ -1174,8 +1240,7 @@ impl RemindersApp {
         }
         let tr = self.tr();
         let sounds = self.store.settings.notification_sounds.clone();
-        let sound = sounds.calendar;
-        let custom = sounds.calendar_custom.clone();
+        let mut resolved_sound: Option<(NotificationSound, Option<String>)> = None;
         for id in due_ids {
             if !self.event_popups.contains(&id) {
                 self.event_popups.push_back(id);
@@ -1186,13 +1251,28 @@ impl RemindersApp {
                 .iter()
                 .find(|e| e.id == id)
                 .map(|event| {
+                    let custom = event
+                        .sound_custom
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|path| !path.is_empty())
+                        .map(str::to_string);
+                    let sound = match (event.sound, custom) {
+                        (sound, Some(custom)) => (sound.unwrap_or(sounds.calendar), Some(custom)),
+                        (Some(sound), None) => (sound, None),
+                        (None, None) => (sounds.calendar, sounds.calendar_custom.clone()),
+                    };
                     (
                         event.title.clone(),
                         event.description.clone(),
                         event.image.clone(),
+                        sound,
                     )
                 });
-            if let Some((title, description, image)) = info {
+            if let Some((title, description, image, sound)) = info {
+                if resolved_sound.is_none() {
+                    resolved_sound = Some(sound);
+                }
                 let body = if description.is_empty() {
                     tr.popup_calendar_badge.to_string()
                 } else {
@@ -1209,7 +1289,9 @@ impl RemindersApp {
             }
         }
         self.persist();
-        crate::notify::play_sound(sound, custom.as_deref());
+        if let Some((sound, custom)) = resolved_sound {
+            crate::notify::play_sound(sound, custom.as_deref());
+        }
         self.show_window(ctx);
     }
 
@@ -2290,6 +2372,7 @@ impl eframe::App for RemindersApp {
         self.pending_import_modal(&ctx);
         self.pending_event_import_modal(&ctx);
         self.settings_modal(&ctx);
+        self.multi_popup_modal(&ctx);
         self.event_popup_modal(&ctx);
         self.reminder_popup_modal(&ctx);
         self.free_game_popup_modal(&ctx);
@@ -2379,7 +2462,7 @@ impl RemindersApp {
                             tr.nav_month,
                             None,
                             self.view == View::Calendar,
-                            false,
+                            NavTone::Neutral,
                         )
                         .clicked()
                         {
@@ -2390,7 +2473,7 @@ impl RemindersApp {
                             tr.nav_events,
                             Some(self.store.calendar_events.len()),
                             self.view == View::Events,
-                            false,
+                            NavTone::Neutral,
                         )
                         .clicked()
                         {
@@ -2408,7 +2491,7 @@ impl RemindersApp {
                             tr.nav_calendars,
                             Some(active_packs),
                             self.view == View::Calendars,
-                            false,
+                            NavTone::Neutral,
                         )
                         .clicked()
                         {
@@ -2432,21 +2515,28 @@ impl RemindersApp {
                     if self.reminders_expanded {
                         let now = self.now;
                         let due_count = self.store.due_count(now);
+                        let active_count = self.store.active_count();
                         let entries = [
                             (Filter::All, self.store.reminders.len()),
+                            (Filter::Active, active_count),
                             (Filter::Due, due_count),
-                            (Filter::Active, self.store.active_count()),
                             (Filter::Paused, self.store.paused_count()),
                         ];
                         for (filter, count) in entries {
-                            let danger = filter == Filter::Due && due_count > 0;
+                            let tone = if filter == Filter::Due && due_count > 0 {
+                                NavTone::Danger
+                            } else if filter == Filter::Active && active_count > 0 {
+                                NavTone::Success
+                            } else {
+                                NavTone::Neutral
+                            };
                             let selected = self.view == View::Reminders && self.filter == filter;
                             if widgets::nav_sub_item(
                                 ui,
                                 filter.label(tr),
                                 Some(count),
                                 selected,
-                                danger,
+                                tone,
                             )
                             .clicked()
                             {
@@ -2480,7 +2570,7 @@ impl RemindersApp {
                             tr.nav_free_games,
                             Some(active_offers),
                             self.view == View::FreeGames,
-                            false,
+                            NavTone::Neutral,
                         )
                         .clicked()
                         {
@@ -2507,7 +2597,7 @@ impl RemindersApp {
                             tr.nav_history,
                             Some(self.store.notifications_history.len()),
                             history_active,
-                            false,
+                            NavTone::Neutral,
                         )
                         .clicked()
                     {
@@ -4613,16 +4703,25 @@ fn reminder_card_ui(
     let due = reminder.is_due(now);
     let paused = !reminder.active;
     let total = reminder.notifications_per_cycle();
+    let palette = theme::p();
 
     let fill = if due {
-        theme::blend(theme::p().surface, theme::p().danger, 0.06)
+        let strength = if palette.dark { 0.34 } else { 0.32 };
+        theme::blend(palette.surface, palette.danger_solid, strength)
     } else {
-        theme::p().surface
+        palette.surface
     };
     let stroke = if due {
-        Stroke::new(1.0, theme::alpha(theme::p().danger, 95))
+        Stroke::new(
+            2.0,
+            if palette.dark {
+                palette.danger_solid
+            } else {
+                palette.danger_pressed
+            },
+        )
     } else {
-        Stroke::new(1.0, theme::p().border)
+        Stroke::new(1.0, palette.border)
     };
 
     let mut action: Option<CardAction> = None;
@@ -4637,7 +4736,7 @@ fn reminder_card_ui(
             ui.horizontal(|ui| {
                 // Selo com ícone do estado
                 let (badge_glyph, badge_fg, badge_bg) = if due {
-                    ("⏰", theme::p().danger_bright, theme::danger_soft())
+                    ("⏰", theme::WHITE, palette.danger_solid)
                 } else if paused {
                     ("⏸", theme::p().muted, theme::p().surface_2)
                 } else {
@@ -4653,10 +4752,7 @@ fn reminder_card_ui(
                         ui.set_width(row_width);
                         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                             let (pill_bg, pill_fg) = if due {
-                                (
-                                    theme::alpha(theme::p().danger, 46),
-                                    theme::p().danger_bright,
-                                )
+                                (palette.danger_solid, theme::WHITE)
                             } else if paused {
                                 (theme::p().surface_2, theme::p().muted)
                             } else {
@@ -4692,7 +4788,11 @@ fn reminder_card_ui(
                             Label::new(
                                 RichText::new(&reminder.notes)
                                     .font(theme::regular(13.5))
-                                    .color(theme::p().muted),
+                                    .color(if due {
+                                        palette.text_soft
+                                    } else {
+                                        palette.muted
+                                    }),
                             )
                             .wrap(),
                         );
@@ -4738,7 +4838,7 @@ fn reminder_card_ui(
                     // Barra de progresso do ciclo
                     ui.add_space(12.0);
                     let bar_color = if due {
-                        theme::p().danger
+                        palette.danger_solid
                     } else if paused {
                         theme::p().faint
                     } else {
@@ -4755,7 +4855,11 @@ fn reminder_card_ui(
                     ));
                     let countdown = reminder.countdown_label(now, tr);
                     let countdown_color = if due {
-                        theme::p().danger_bright
+                        if palette.dark {
+                            palette.danger_bright
+                        } else {
+                            palette.danger_pressed
+                        }
                     } else if paused {
                         theme::p().faint
                     } else {
@@ -4765,7 +4869,11 @@ fn reminder_card_ui(
                         ui.label(
                             RichText::new(due_text)
                                 .font(theme::medium(12.5))
-                                .color(theme::p().muted),
+                                .color(if due {
+                                    palette.text_soft
+                                } else {
+                                    palette.muted
+                                }),
                         );
                         ui.label(
                             RichText::new("•")
@@ -4854,6 +4962,379 @@ fn reminder_badge(ui: &mut Ui, glyph: &str, fg: Color32, bg: Color32) {
     painter.rect_filled(rect, theme::rounded(13), bg);
     let galley = painter.layout_no_wrap(glyph.to_string(), theme::semibold(20.0), fg);
     painter.galley(rect.center() - galley.size() / 2.0, galley, fg);
+}
+
+// ---------------------------------------------------------------------------
+// Cartões da lista de notificações pendentes
+// ---------------------------------------------------------------------------
+
+fn multi_popup_card_shell(ui: &mut Ui, accent: Color32, add: impl FnOnce(&mut Ui)) {
+    let palette = theme::p();
+    let fill = theme::blend(
+        palette.surface_2,
+        accent,
+        if palette.dark { 0.06 } else { 0.04 },
+    );
+    egui::Frame::new()
+        .fill(fill)
+        .corner_radius(theme::rounded(12))
+        .inner_margin(Margin::symmetric(12, 10))
+        .stroke(Stroke::new(1.0, palette.border))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+}
+
+fn multi_event_card_ui(
+    ui: &mut Ui,
+    id: Uuid,
+    event: &CalendarEvent,
+    date: NaiveDate,
+    texture: Option<&TextureHandle>,
+    tr: &Tr,
+    date_format: DateFormat,
+    time_format: TimeFormat,
+) -> Option<PopupAction> {
+    let palette = theme::p();
+    let mut action: Option<PopupAction> = None;
+    multi_popup_card_shell(ui, palette.accent, |ui| {
+        ui.horizontal(|ui| {
+            notification_thumb_ui(
+                ui,
+                texture,
+                "📅",
+                palette.accent_hover,
+                theme::accent_soft(),
+                vec2(76.0, 62.0),
+            );
+            ui.add_space(10.0);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    widgets::category_chip(
+                        ui,
+                        &format!("📅  {}", tr.notify_category_calendar),
+                        palette.accent_hover,
+                        theme::accent_soft(),
+                        Some(theme::alpha(palette.accent, 80)),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::icon_button(ui, "×", ButtonKind::Ghost, 26.0)
+                            .on_hover_text(tr.close)
+                            .clicked()
+                        {
+                            action = Some(PopupAction::DismissEvent(id));
+                        }
+                    });
+                });
+                ui.add_space(3.0);
+                ui.add(
+                    Label::new(
+                        RichText::new(&event.title)
+                            .font(theme::semibold(14.5))
+                            .color(palette.text),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{}  •  {}",
+                        tr.format_date_long_with(date, date_format),
+                        tr.format_time_with(event.hour, event.minute, time_format)
+                    ))
+                    .font(theme::regular(11.5))
+                    .color(palette.accent_hover),
+                );
+                if !event.description.is_empty() {
+                    ui.add_space(3.0);
+                    ui.add(
+                        Label::new(
+                            RichText::new(truncate_chars(&event.description, 150))
+                                .font(theme::regular(12.0))
+                                .color(palette.muted),
+                        )
+                        .wrap(),
+                    );
+                }
+                ui.add_space(7.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button_sized(
+                            ui,
+                            &format!("📅  {}", tr.popup_open_calendar),
+                            ButtonKind::Secondary,
+                            30.0,
+                            12.0,
+                        )
+                        .clicked()
+                        {
+                            action = Some(PopupAction::OpenEvent(id));
+                        }
+                    });
+                });
+            });
+        });
+    });
+    action
+}
+
+fn multi_reminder_card_ui(
+    ui: &mut Ui,
+    item: &Fired,
+    due: Option<DateTime<Utc>>,
+    tr: &Tr,
+    date_format: DateFormat,
+    time_format: TimeFormat,
+) -> Option<PopupAction> {
+    let palette = theme::p();
+    let mut action: Option<PopupAction> = None;
+    multi_popup_card_shell(ui, palette.warning, |ui| {
+        ui.horizontal(|ui| {
+            notification_thumb_ui(
+                ui,
+                None,
+                "⏰",
+                palette.warning,
+                theme::alpha(palette.warning, 34),
+                vec2(76.0, 62.0),
+            );
+            ui.add_space(10.0);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    widgets::category_chip(
+                        ui,
+                        &format!("⏰  {}", tr.notify_category_reminder),
+                        palette.warning,
+                        theme::alpha(palette.warning, 34),
+                        Some(theme::alpha(palette.warning, 90)),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::icon_button(ui, "×", ButtonKind::Ghost, 26.0)
+                            .on_hover_text(tr.close)
+                            .clicked()
+                        {
+                            action = Some(PopupAction::DismissReminder {
+                                id: item.id,
+                                seq: item.seq,
+                            });
+                        }
+                    });
+                });
+                ui.add_space(3.0);
+                ui.add(
+                    Label::new(
+                        RichText::new(&item.title)
+                            .font(theme::semibold(14.5))
+                            .color(palette.text),
+                    )
+                    .wrap(),
+                );
+                if let Some(due) = due {
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(tr.format_local_full_with(due, date_format, time_format))
+                            .font(theme::regular(11.5))
+                            .color(palette.accent_hover),
+                    );
+                }
+                if !item.body.is_empty() {
+                    ui.add_space(3.0);
+                    ui.add(
+                        Label::new(
+                            RichText::new(truncate_chars(&item.body, 160))
+                                .font(theme::regular(12.0))
+                                .color(palette.text_soft),
+                        )
+                        .wrap(),
+                    );
+                }
+                if !item.notes.is_empty() {
+                    ui.add_space(2.0);
+                    ui.add(
+                        Label::new(
+                            RichText::new(truncate_chars(&item.notes, 110))
+                                .font(theme::regular(11.5))
+                                .color(palette.muted),
+                        )
+                        .wrap(),
+                    );
+                }
+                if !item.link.is_empty() {
+                    ui.add_space(4.0);
+                    let shown = display_link(&item.link);
+                    if widgets::chip_link(
+                        ui,
+                        &format!("🔗  {shown}"),
+                        palette.cyan,
+                        theme::cyan_soft(),
+                        theme::alpha(palette.cyan, 54),
+                    )
+                    .on_hover_text(tr.open_link_hint)
+                    .clicked()
+                    {
+                        action = Some(PopupAction::OpenLink(item.link.clone()));
+                    }
+                }
+                ui.add_space(7.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button_sized(
+                            ui,
+                            &format!("✅  {}", tr.toast_done),
+                            ButtonKind::Success,
+                            30.0,
+                            12.0,
+                        )
+                        .clicked()
+                        {
+                            action = Some(PopupAction::DoneReminder(item.id));
+                        }
+                        if widgets::button_sized(
+                            ui,
+                            &format!("⏰  {}", tr.popup_reminder_open),
+                            ButtonKind::Secondary,
+                            30.0,
+                            12.0,
+                        )
+                        .clicked()
+                        {
+                            action = Some(PopupAction::OpenReminder(item.id));
+                        }
+                    });
+                });
+            });
+        });
+    });
+    action
+}
+
+fn multi_free_game_card_ui(
+    ui: &mut Ui,
+    game: &FreeGame,
+    cover: Option<&TextureHandle>,
+    store_icon: Option<&TextureHandle>,
+    tr: &Tr,
+    date_format: DateFormat,
+    time_format: TimeFormat,
+) -> Option<PopupAction> {
+    let palette = theme::p();
+    let ends = game
+        .end_at
+        .map(|end| tr.format_local_full_with(end, date_format, time_format));
+    let mut action: Option<PopupAction> = None;
+    multi_popup_card_shell(ui, palette.success, |ui| {
+        ui.horizontal(|ui| {
+            free_game_cover_ui(ui, cover, vec2(76.0, 62.0), 8);
+            ui.add_space(10.0);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    widgets::category_chip(
+                        ui,
+                        tr.notify_category_free_game,
+                        palette.success,
+                        theme::success_soft(),
+                        Some(theme::alpha(palette.success, 100)),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::icon_button(ui, "×", ButtonKind::Ghost, 26.0)
+                            .on_hover_text(tr.close)
+                            .clicked()
+                        {
+                            action = Some(PopupAction::DismissGame(game.id.clone()));
+                        }
+                    });
+                });
+                ui.add_space(3.0);
+                ui.add(
+                    Label::new(
+                        RichText::new(&game.title)
+                            .font(theme::semibold(14.5))
+                            .color(palette.text),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                    widgets::chip_icon(
+                        ui,
+                        store_icon,
+                        "🎮",
+                        game.store,
+                        palette.muted,
+                        palette.surface_2,
+                        Some(palette.border),
+                    );
+                    if game.key_giveaway {
+                        widgets::chip(
+                            ui,
+                            &format!("🎯  {}", tr.free_games_kind_key),
+                            palette.accent_hover,
+                            theme::accent_soft(),
+                            Some(theme::alpha(palette.accent, 80)),
+                        );
+                    } else if game.kind == FreeGameKind::EarlyAccess {
+                        widgets::chip(
+                            ui,
+                            &format!("✨  {}", tr.free_games_kind_early_access),
+                            palette.accent_hover,
+                            theme::accent_soft(),
+                            Some(theme::alpha(palette.accent, 80)),
+                        );
+                    }
+                    if let Some(worth) = &game.worth {
+                        widgets::chip(
+                            ui,
+                            &format!("💰  {worth}"),
+                            palette.muted,
+                            palette.surface_2,
+                            Some(palette.border),
+                        );
+                    }
+                });
+                if let Some(ends) = &ends {
+                    ui.add_space(3.0);
+                    ui.label(
+                        RichText::new(format!("📌  {} {ends}", tr.free_games_ends_label))
+                            .font(theme::regular(11.5))
+                            .color(palette.accent_hover),
+                    );
+                }
+                if !game.description.is_empty() {
+                    ui.add_space(3.0);
+                    ui.add(
+                        Label::new(
+                            RichText::new(truncate_chars(&game.description, 150))
+                                .font(theme::regular(12.0))
+                                .color(palette.muted),
+                        )
+                        .wrap(),
+                    );
+                }
+                ui.add_space(7.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button_sized(
+                            ui,
+                            &format!("🔗  {}", tr.free_games_open_offer),
+                            ButtonKind::Secondary,
+                            30.0,
+                            12.0,
+                        )
+                        .clicked()
+                        {
+                            action = Some(PopupAction::OpenGame(game.id.clone()));
+                        }
+                    });
+                });
+            });
+        });
+    });
+    action
 }
 
 // ---------------------------------------------------------------------------
@@ -5510,6 +5991,8 @@ impl RemindersApp {
         let mut submit = false;
         let mut choose_image = false;
         let mut remove_image = false;
+        let mut choose_sound = false;
+        let mut remove_sound = false;
         let mut clear_easter = false;
         let image_texture = editor
             .image
@@ -5724,6 +6207,85 @@ impl RemindersApp {
                         );
 
                         ui.add_space(14.0);
+                        modal_label(ui, tr.label_event_sound);
+                        ui.add_space(4.0);
+                        let custom_sound_active = editor
+                            .sound_custom
+                            .as_deref()
+                            .is_some_and(|path| !path.trim().is_empty());
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                            if widgets::selectable_chip(
+                                ui,
+                                tr.event_sound_default,
+                                editor.sound.is_none() && !custom_sound_active,
+                            )
+                            .clicked()
+                            {
+                                editor.sound = None;
+                                editor.sound_custom = None;
+                            }
+                            for sound in NotificationSound::ALL {
+                                let selected = !custom_sound_active && editor.sound == Some(sound);
+                                if widgets::selectable_chip(ui, tr.sound_label(sound), selected)
+                                    .clicked()
+                                {
+                                    editor.sound = Some(sound);
+                                    editor.sound_custom = None;
+                                    crate::notify::play_sound(sound, None);
+                                }
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                            if widgets::button_sized(
+                                ui,
+                                &format!("🎵  {}", tr.sound_choose_file),
+                                ButtonKind::Secondary,
+                                32.0,
+                                12.0,
+                            )
+                            .clicked()
+                            {
+                                choose_sound = true;
+                            }
+                            if custom_sound_active {
+                                if let Some(name) =
+                                    editor.sound_custom.as_deref().map(display_file_name)
+                                {
+                                    ui.label(
+                                        RichText::new(format!("📁  {name}"))
+                                            .font(theme::medium(12.0))
+                                            .color(theme::p().text_soft),
+                                    );
+                                }
+                                if widgets::button_sized(
+                                    ui,
+                                    &format!("🗑  {}", tr.sound_remove_custom),
+                                    ButtonKind::DangerGhost,
+                                    32.0,
+                                    12.0,
+                                )
+                                .clicked()
+                                {
+                                    remove_sound = true;
+                                }
+                            } else {
+                                ui.label(
+                                    RichText::new(tr.sound_custom_file)
+                                        .font(theme::regular(12.0))
+                                        .color(theme::p().muted),
+                                );
+                            }
+                        });
+                        ui.label(
+                            RichText::new(tr.event_sound_hint)
+                                .font(theme::regular(11.5))
+                                .color(theme::p().faint),
+                        );
+
+                        ui.add_space(14.0);
                         modal_label(ui, tr.label_event_image);
                         ui.add_space(4.0);
                         if let Some(texture) = &image_texture {
@@ -5820,6 +6382,16 @@ impl RemindersApp {
         if remove_image {
             editor.image = None;
         }
+        if remove_sound {
+            editor.sound_custom = None;
+            let sounds = self.store.settings.notification_sounds.clone();
+            match editor.sound {
+                Some(sound) => crate::notify::play_sound(sound, None),
+                None => {
+                    crate::notify::play_sound(sounds.calendar, sounds.calendar_custom.as_deref())
+                }
+            }
+        }
         if submit {
             self.event_editor = Some(editor);
             self.submit_event_editor();
@@ -5827,6 +6399,8 @@ impl RemindersApp {
             self.event_editor = Some(editor);
             if choose_image {
                 self.begin_event_image_pick();
+            } else if choose_sound {
+                self.begin_event_sound_pick();
             }
         }
     }
@@ -6049,7 +6623,11 @@ impl RemindersApp {
     }
 
     fn event_popup_modal(&mut self, ctx: &Context) {
-        if self.file_dialog.is_some() || self.editor.is_some() || self.event_editor.is_some() {
+        if self.file_dialog.is_some()
+            || self.editor.is_some()
+            || self.event_editor.is_some()
+            || self.pending_popups() > 1
+        {
             return;
         }
         let Some(id) = self.event_popups.front().copied() else {
@@ -6178,6 +6756,7 @@ impl RemindersApp {
             || self.editor.is_some()
             || self.event_editor.is_some()
             || self.settings_open
+            || self.pending_popups() > 1
             || !self.event_popups.is_empty()
         {
             return;
@@ -6333,6 +6912,7 @@ impl RemindersApp {
             || self.editor.is_some()
             || self.event_editor.is_some()
             || self.settings_open
+            || self.pending_popups() > 1
             || !self.event_popups.is_empty()
             || !self.reminder_popups.is_empty()
         {
@@ -6373,10 +6953,10 @@ impl RemindersApp {
                 ui.add_space(14.0);
                 widgets::category_chip(
                     ui,
-                    &tr.free_game_category_title(),
-                    theme::p().accent_hover,
-                    theme::accent_soft(),
-                    Some(theme::alpha(theme::p().accent, 80)),
+                    tr.notify_category_free_game,
+                    theme::p().success,
+                    theme::success_soft(),
+                    Some(theme::alpha(theme::p().success, 100)),
                 );
                 ui.add_space(8.0);
                 ui.label(
@@ -6394,13 +6974,6 @@ impl RemindersApp {
                         theme::p().muted,
                         theme::p().surface_2,
                         Some(theme::p().border),
-                    );
-                    widgets::chip(
-                        ui,
-                        tr.free_games_free_label,
-                        theme::WHITE,
-                        theme::p().success_pressed,
-                        None,
                     );
                     if game.key_giveaway {
                         widgets::chip(
@@ -6484,6 +7057,249 @@ impl RemindersApp {
             self.open_link(&game.url);
         } else if close {
             self.free_games_popups.pop_front();
+        }
+    }
+
+    fn multi_popup_modal(&mut self, ctx: &Context) {
+        let existing_events: HashSet<Uuid> = self
+            .store
+            .calendar_events
+            .iter()
+            .map(|event| event.id)
+            .collect();
+        self.event_popups.retain(|id| existing_events.contains(id));
+        let existing_reminders: HashSet<Uuid> = self
+            .store
+            .reminders
+            .iter()
+            .map(|reminder| reminder.id)
+            .collect();
+        self.reminder_popups
+            .retain(|item| existing_reminders.contains(&item.id));
+
+        if self.file_dialog.is_some()
+            || self.editor.is_some()
+            || self.event_editor.is_some()
+            || self.settings_open
+            || self.pending_popups() <= 1
+        {
+            return;
+        }
+
+        let tr = self.tr();
+        let date_format = self.store.settings.date_format;
+        let time_format = self.store.settings.time_format;
+        let today = Local::now().date_naive();
+
+        let events: Vec<(Uuid, CalendarEvent, NaiveDate)> = self
+            .event_popups
+            .iter()
+            .filter_map(|id| {
+                self.store
+                    .calendar_events
+                    .iter()
+                    .find(|event| event.id == *id)
+                    .cloned()
+                    .map(|event| {
+                        let date = event.date_in_year(today.year()).unwrap_or(today);
+                        (*id, event, date)
+                    })
+            })
+            .collect();
+        let event_textures: Vec<Option<TextureHandle>> = events
+            .iter()
+            .map(|(_, event, _)| {
+                event
+                    .image
+                    .as_ref()
+                    .and_then(|url| self.texture_for_image(ctx, url))
+            })
+            .collect();
+
+        let reminders: Vec<(Fired, Option<DateTime<Utc>>)> = self
+            .reminder_popups
+            .iter()
+            .cloned()
+            .map(|item| {
+                let due = self
+                    .store
+                    .reminders
+                    .iter()
+                    .find(|reminder| reminder.id == item.id)
+                    .map(|reminder| reminder.next_due());
+                (item, due)
+            })
+            .collect();
+
+        let games: Vec<FreeGame> = self.free_games_popups.iter().cloned().collect();
+        for game in &games {
+            if let Some(url) = game.image_url.as_deref() {
+                self.request_game_image(ctx, &game.id, url);
+            }
+        }
+        let game_covers: Vec<Option<TextureHandle>> = games
+            .iter()
+            .map(|game| {
+                self.game_images
+                    .get(&game.id)
+                    .map(|(_, texture)| texture.clone())
+            })
+            .collect();
+        let game_icons: Vec<Option<TextureHandle>> = games
+            .iter()
+            .map(|game| self.brand_icons.store(game.store).cloned())
+            .collect();
+
+        let total = self.pending_popups();
+        let scroll_height = (ctx.content_rect().height() - 300.0).clamp(240.0, 390.0);
+        let mut actions: Vec<PopupAction> = Vec::new();
+
+        egui::Modal::new(Id::unique("multi-popup-modal"))
+            .frame(modal_frame())
+            .backdrop_color(theme::p().backdrop)
+            .show(ctx, |ui| {
+                ui.set_width(500.0);
+                ui.horizontal(|ui| {
+                    let palette = theme::p();
+                    let (badge_rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(badge_rect, theme::rounded(12), theme::accent_soft());
+                    ui.painter().text(
+                        badge_rect.center(),
+                        Align2::CENTER_CENTER,
+                        "🔔",
+                        theme::semibold(18.0),
+                        palette.accent_hover,
+                    );
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(tr.popup_notifications_title)
+                                .font(theme::bold(20.0))
+                                .color(palette.text),
+                        );
+                        ui.label(
+                            RichText::new(tr.popup_notifications_count(total))
+                                .font(theme::regular(12.5))
+                                .color(palette.muted),
+                        );
+                    });
+                });
+                ui.add_space(12.0);
+                ui.separator();
+                ui.add_space(10.0);
+
+                ScrollArea::vertical()
+                    .id_salt("multi-popup-scroll")
+                    .max_height(scroll_height)
+                    .min_scrolled_height(scroll_height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_max_width((ui.available_width() - 10.0).max(160.0));
+                        let mut first = true;
+                        for ((id, event, date), texture) in events.iter().zip(event_textures.iter())
+                        {
+                            if !first {
+                                ui.add_space(8.0);
+                            }
+                            first = false;
+                            if let Some(action) = multi_event_card_ui(
+                                ui,
+                                *id,
+                                event,
+                                *date,
+                                texture.as_ref(),
+                                tr,
+                                date_format,
+                                time_format,
+                            ) {
+                                actions.push(action);
+                            }
+                        }
+                        for (item, due) in &reminders {
+                            if !first {
+                                ui.add_space(8.0);
+                            }
+                            first = false;
+                            if let Some(action) =
+                                multi_reminder_card_ui(ui, item, *due, tr, date_format, time_format)
+                            {
+                                actions.push(action);
+                            }
+                        }
+                        for ((game, cover), icon) in
+                            games.iter().zip(game_covers.iter()).zip(game_icons.iter())
+                        {
+                            if !first {
+                                ui.add_space(8.0);
+                            }
+                            first = false;
+                            if let Some(action) = multi_free_game_card_ui(
+                                ui,
+                                game,
+                                cover.as_ref(),
+                                icon.as_ref(),
+                                tr,
+                                date_format,
+                                time_format,
+                            ) {
+                                actions.push(action);
+                            }
+                        }
+                    });
+            });
+
+        for action in actions {
+            match action {
+                PopupAction::DismissEvent(id) => {
+                    self.event_popups.retain(|queued| *queued != id);
+                }
+                PopupAction::OpenEvent(id) => {
+                    self.event_popups.retain(|queued| *queued != id);
+                    if let Some(event) = self
+                        .store
+                        .calendar_events
+                        .iter()
+                        .find(|event| event.id == id)
+                    {
+                        let date = event.date_in_year(today.year()).unwrap_or(today);
+                        self.view = View::Calendar;
+                        self.selected_date = date;
+                        self.calendar_year = date.year();
+                        self.calendar_month = date.month();
+                        self.show_window(ctx);
+                    }
+                }
+                PopupAction::DismissReminder { id, seq } => {
+                    self.reminder_popups
+                        .retain(|queued| !(queued.id == id && queued.seq == seq));
+                }
+                PopupAction::DoneReminder(id) => {
+                    self.reminder_popups.retain(|queued| queued.id != id);
+                    self.check_reminder(id);
+                }
+                PopupAction::OpenReminder(id) => {
+                    self.reminder_popups.retain(|queued| queued.id != id);
+                    self.view = View::Reminders;
+                    self.open_edit_editor(id);
+                    self.show_window(ctx);
+                }
+                PopupAction::DismissGame(id) => {
+                    self.free_games_popups.retain(|queued| queued.id != id);
+                }
+                PopupAction::OpenGame(id) => {
+                    let url = self
+                        .free_games_popups
+                        .iter()
+                        .find(|queued| queued.id == id)
+                        .map(|queued| queued.url.clone());
+                    self.free_games_popups.retain(|queued| queued.id != id);
+                    if let Some(url) = url {
+                        self.open_link(&url);
+                    }
+                }
+                PopupAction::OpenLink(link) => self.open_link(&link),
+            }
         }
     }
 
@@ -7434,6 +8250,7 @@ impl RemindersApp {
                     Some(DialogMode::ExportCalendar) => self.finish_calendar_export(&path),
                     Some(DialogMode::ImportCalendar) => self.finish_calendar_import_file(&path),
                     Some(DialogMode::EventImage) => self.finish_event_image(&path),
+                    Some(DialogMode::EventSound) => self.finish_event_sound(&path),
                     Some(DialogMode::SoundFile(kind)) => self.finish_sound_pick(kind, &path),
                     None => {}
                 }

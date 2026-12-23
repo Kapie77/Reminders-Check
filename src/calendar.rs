@@ -15,7 +15,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::i18n::{Language, Tr};
-use crate::model::{CalendarEvent, CalendarRule};
+use crate::model::{CalendarEvent, CalendarRule, NotificationSound};
 use crate::storage;
 
 pub const WESTERN_PACK: &str = "western";
@@ -515,6 +515,14 @@ fn parse_event_value(raw: &Value, tr: &Tr, now: DateTime<Utc>) -> Option<Calenda
         .get("created_at")
         .and_then(|v| serde_json::from_value::<DateTime<Utc>>(v.clone()).ok())
         .unwrap_or(now);
+    let sound = obj
+        .get("sound")
+        .and_then(|v| serde_json::from_value::<NotificationSound>(v.clone()).ok());
+    let sound_custom = obj
+        .get("sound_custom")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
     let _ = tr;
     Some(CalendarEvent {
@@ -525,6 +533,8 @@ fn parse_event_value(raw: &Value, tr: &Tr, now: DateTime<Utc>) -> Option<Calenda
         hour: hour.min(23),
         minute: minute.min(59),
         image,
+        sound,
+        sound_custom,
         last_fired_year,
         source,
         created_at,
@@ -628,6 +638,8 @@ fn parse_ics_calendar(text: &str, tr: &Tr) -> Result<ImportedCalendar, String> {
                             hour,
                             minute,
                             image: None,
+                            sound: None,
+                            sound_custom: None,
                             last_fired_year: None,
                             source: Some(IMPORTED_SOURCE.to_string()),
                             created_at: now,
@@ -874,7 +886,7 @@ mod tests {
         let json = r#"{
             "name": "My calendar",
             "events": [
-                {"title": "Christmas", "description": "Merry Christmas!", "date": "12-25", "time": "09:30"},
+                {"title": "Christmas", "description": "Merry Christmas!", "date": "12-25", "time": "09:30", "sound": "bell", "sound_custom": "  C:\\sounds\\natal.mp3  "},
                 {"title": "New Year", "month": 1, "day": 1, "hour": 0, "minute": 0},
                 {"title": "Easter", "easter_offset": 0, "time": "10:00"}
             ]
@@ -887,6 +899,13 @@ mod tests {
             CalendarRule::Annual { month: 12, day: 25 }
         );
         assert_eq!((parsed.events[0].hour, parsed.events[0].minute), (9, 30));
+        assert_eq!(parsed.events[0].sound, Some(NotificationSound::Bell));
+        assert_eq!(
+            parsed.events[0].sound_custom.as_deref(),
+            Some(r"C:\sounds\natal.mp3")
+        );
+        assert!(parsed.events[1].sound.is_none());
+        assert!(parsed.events[1].sound_custom.is_none());
         assert_eq!(
             parsed.events[2].rule,
             CalendarRule::Easter { offset_days: 0 }

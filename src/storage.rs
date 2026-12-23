@@ -156,6 +156,14 @@ pub fn sanitize_calendar_events(events: &mut [CalendarEvent], tr: &Tr) {
                 e.source = Some(trimmed.chars().take(64).collect());
             }
         }
+        if let Some(custom) = &e.sound_custom {
+            let trimmed = custom.trim();
+            if trimmed.is_empty() {
+                e.sound_custom = None;
+            } else {
+                e.sound_custom = Some(trimmed.to_string());
+            }
+        }
     }
 }
 
@@ -480,6 +488,8 @@ mod tests {
             hour: 99,
             minute: 99,
             image: Some("   ".into()),
+            sound: None,
+            sound_custom: Some("   ".into()),
             last_fired_year: None,
             source: Some("  ".into()),
             created_at: Utc::now(),
@@ -490,6 +500,7 @@ mod tests {
         assert_eq!(events[0].hour, 23);
         assert_eq!(events[0].minute, 59);
         assert!(events[0].image.is_none());
+        assert!(events[0].sound_custom.is_none());
         assert!(events[0].source.is_none());
         assert_eq!(events[0].rule, CalendarRule::Annual { month: 12, day: 31 });
     }
