@@ -67,6 +67,7 @@ pub fn load(path: &Path) -> LoadOutcome {
                 sanitize_reminders(&mut store.reminders, tr);
                 sanitize_calendar_events(&mut store.calendar_events, tr);
                 sanitize_notifications_history(&mut store.notifications_history);
+                store.settings.notification_sounds.normalize();
                 crate::freegames::sanitize_settings(&mut store.settings.free_games);
                 LoadOutcome {
                     store,
@@ -163,6 +164,9 @@ pub fn sanitize_calendar_events(events: &mut [CalendarEvent], tr: &Tr) {
             } else {
                 e.sound_custom = Some(trimmed.to_string());
             }
+        }
+        if let Some(sound) = e.sound {
+            e.sound = Some(sound.normalized_for(NotificationKind::Calendar));
         }
     }
 }

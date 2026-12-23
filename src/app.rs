@@ -129,10 +129,10 @@ impl HistoryDateFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
     All,
+    App,
     Calendar,
     Reminders,
     FreeGames,
-    Sounds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1302,8 +1302,15 @@ impl RemindersApp {
                         .filter(|path| !path.is_empty())
                         .map(str::to_string);
                     let sound = match (event.sound, custom) {
-                        (sound, Some(custom)) => (sound.unwrap_or(sounds.calendar), Some(custom)),
-                        (Some(sound), None) => (sound, None),
+                        (sound, Some(custom)) => (
+                            sound
+                                .unwrap_or(sounds.calendar)
+                                .normalized_for(NotificationKind::Calendar),
+                            Some(custom),
+                        ),
+                        (Some(sound), None) => {
+                            (sound.normalized_for(NotificationKind::Calendar), None)
+                        }
                         (None, None) => (sounds.calendar, sounds.calendar_custom.clone()),
                     };
                     (
@@ -2446,6 +2453,90 @@ impl eframe::App for RemindersApp {
 impl RemindersApp {
     fn sidebar(&mut self, ui: &mut Ui) {
         let tr = self.tr();
+        let mut menu_import = false;
+        let mut menu_export = false;
+
+        egui::Panel::bottom("sidebar-footer")
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::p().sidebar)
+                    .inner_margin(Margin {
+                        left: 0,
+                        right: 0,
+                        top: 8,
+                        bottom: 0,
+                    }),
+            )
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "v{}  •  {}",
+                            storage::APP_VERSION,
+                            tr.license_short
+                        ))
+                        .font(theme::regular(11.5))
+                        .color(theme::p().faint),
+                    );
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let dots_size = 36.0;
+                    let settings_width = (ui.available_width() - dots_size - 6.0).max(80.0);
+                    let settings_clicked = ui
+                        .allocate_ui_with_layout(
+                            vec2(settings_width, 36.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.set_width(settings_width);
+                                widgets::button_full(
+                                    ui,
+                                    &format!("⚙  {}", tr.settings),
+                                    ButtonKind::Secondary,
+                                    36.0,
+                                )
+                                .clicked()
+                            },
+                        )
+                        .inner;
+                    if settings_clicked {
+                        self.settings_open = true;
+                        self.settings_tab = SettingsTab::All;
+                    }
+                    let dots = widgets::icon_button(ui, "⋮", ButtonKind::Secondary, dots_size)
+                        .on_hover_text(tr.menu_more_actions);
+                    egui::Popup::menu(&dots)
+                        .frame(
+                            egui::Frame::new()
+                                .fill(theme::p().surface_2)
+                                .corner_radius(theme::rounded(10))
+                                .inner_margin(Margin::same(6))
+                                .stroke(Stroke::new(1.0, theme::p().border)),
+                        )
+                        .width(180.0)
+                        .show(|ui| {
+                            ui.set_min_width(164.0);
+                            if widgets::button_full(ui, tr.menu_import, ButtonKind::Ghost, 32.0)
+                                .clicked()
+                            {
+                                menu_import = true;
+                                ui.close();
+                            }
+                            ui.add_space(2.0);
+                            if widgets::button_full(ui, tr.menu_export, ButtonKind::Ghost, 32.0)
+                                .clicked()
+                            {
+                                menu_export = true;
+                                ui.close();
+                            }
+                        });
+                });
+            });
+
         // Marca do app no topo da barra lateral.
         ui.horizontal(|ui| {
             if let Some(texture) = self.icon_texture.clone() {
@@ -2494,7 +2585,7 @@ impl RemindersApp {
         ui.add_space(6.0);
 
         let calendar_active = matches!(self.view, View::Calendar | View::Events | View::Calendars);
-        let nav_height = (ui.available_height() - 118.0).max(120.0);
+        let nav_height = ui.available_height().max(120.0);
         ScrollArea::vertical()
             .id_salt("sidebar-nav")
             .max_height(nav_height)
@@ -2660,35 +2751,15 @@ impl RemindersApp {
                         self.view = View::History;
                     }
                 });
+                ui.add_space(4.0);
             });
 
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new(format!(
-                    "v{}  •  {}",
-                    storage::APP_VERSION,
-                    tr.license_short
-                ))
-                .font(theme::regular(11.5))
-                .color(theme::p().faint),
-            );
-            ui.add_space(2.0);
-            if widgets::button_full(
-                ui,
-                &format!("⚙  {}", tr.settings),
-                ButtonKind::Secondary,
-                36.0,
-            )
-            .clicked()
-            {
-                self.settings_open = true;
-                self.settings_tab = SettingsTab::All;
-            }
-            ui.add_space(2.0);
-            ui.separator();
-        });
+        if menu_import {
+            self.begin_import();
+        }
+        if menu_export {
+            self.begin_export();
+        }
     }
 }
 
@@ -3996,6 +4067,7 @@ impl RemindersApp {
         let total = self.store.notifications_history.len();
         let mut clear_clicked = false;
         let mut open_link: Option<String> = None;
+        let mut remove_id: Option<Uuid> = None;
 
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -4238,13 +4310,31 @@ impl RemindersApp {
                                                     tr.notification_kind_label(record.kind)
                                                 )
                                             };
-                                        widgets::category_chip(
-                                            ui,
-                                            &chip_label,
-                                            fg,
-                                            bg,
-                                            Some(stroke_color),
-                                        );
+                                        ui.horizontal(|ui| {
+                                            widgets::category_chip(
+                                                ui,
+                                                &chip_label,
+                                                fg,
+                                                bg,
+                                                Some(stroke_color),
+                                            );
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| {
+                                                    if widgets::button_sized(
+                                                        ui,
+                                                        &format!("🗑  {}", tr.history_remove),
+                                                        ButtonKind::DangerGhost,
+                                                        26.0,
+                                                        11.5,
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        remove_id = Some(record.id);
+                                                    }
+                                                },
+                                            );
+                                        });
                                         ui.add_space(6.0);
                                         ui.add(
                                             Label::new(
@@ -4305,6 +4395,15 @@ impl RemindersApp {
                 });
         }
 
+        if let Some(id) = remove_id {
+            self.store
+                .notifications_history
+                .retain(|record| record.id != id);
+            self.prune_game_images();
+            self.persist();
+            let message = self.tr().history_removed_toast;
+            self.toast(ToastKind::Info, message);
+        }
         if let Some(link) = open_link {
             self.open_link(&link);
         }
@@ -6283,7 +6382,10 @@ impl RemindersApp {
                                 editor.sound = None;
                                 editor.sound_custom = None;
                             }
-                            for sound in NotificationSound::ALL {
+                            for sound in NotificationSound::CALENDAR_CLIPS
+                                .into_iter()
+                                .chain(std::iter::once(NotificationSound::Silent))
+                            {
                                 let selected = !custom_sound_active && editor.sound == Some(sound);
                                 if widgets::selectable_chip(ui, tr.sound_label(sound), selected)
                                     .clicked()
@@ -7420,10 +7522,10 @@ impl RemindersApp {
                 ui.horizontal_wrapped(|ui| {
                     let tabs = [
                         (SettingsTab::All, tr.settings_tab_all),
+                        (SettingsTab::App, tr.settings_tab_app),
                         (SettingsTab::Calendar, tr.settings_tab_calendar),
                         (SettingsTab::Reminders, tr.settings_tab_reminders),
                         (SettingsTab::FreeGames, tr.settings_tab_free_games),
-                        (SettingsTab::Sounds, tr.settings_tab_sounds),
                     ];
                     for (tab, label) in tabs {
                         if widgets::selectable_chip(ui, label, settings_tab == tab).clicked() {
@@ -7433,10 +7535,10 @@ impl RemindersApp {
                 });
                 ui.add_space(12.0);
                 let show_all = settings_tab == SettingsTab::All;
+                let show_app = show_all || settings_tab == SettingsTab::App;
                 let show_calendar = show_all || settings_tab == SettingsTab::Calendar;
                 let show_reminders = show_all || settings_tab == SettingsTab::Reminders;
                 let show_free_games = show_all || settings_tab == SettingsTab::FreeGames;
-                let show_sounds = show_all || settings_tab == SettingsTab::Sounds;
 
                 let body_max_height = (ctx.content_rect().height() - 280.0).clamp(240.0, 430.0);
                 ScrollArea::vertical()
@@ -7445,7 +7547,7 @@ impl RemindersApp {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.set_max_width((ui.available_width() - 14.0).max(120.0));
-                        if show_reminders {
+                        if show_app {
                             widgets::section_label(ui, tr.section_startup);
                             ui.add_space(4.0);
 
@@ -7552,7 +7654,7 @@ impl RemindersApp {
                             });
                         }
 
-                        if show_all {
+                        if show_app {
                             ui.add_space(18.0);
                             widgets::section_label(ui, tr.section_appearance);
                             ui.add_space(4.0);
@@ -7882,7 +7984,7 @@ impl RemindersApp {
                                 });
                         }
 
-                        if show_sounds {
+                        if show_app {
                             ui.add_space(18.0);
                             widgets::section_label(ui, tr.section_sounds);
                             ui.add_space(4.0);
@@ -7936,7 +8038,11 @@ impl RemindersApp {
                                         let current_sound = notification_sounds.sound(kind);
                                         ui.horizontal_wrapped(|ui| {
                                             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                                            for sound in NotificationSound::ALL {
+                                            for sound in NotificationSound::clips(kind)
+                                                .iter()
+                                                .copied()
+                                                .chain(std::iter::once(NotificationSound::Silent))
+                                            {
                                                 let selected =
                                                     !custom_active && current_sound == sound;
                                                 if widgets::selectable_chip(
@@ -8145,7 +8251,7 @@ impl RemindersApp {
                             );
                         }
 
-                        if show_all {
+                        if show_app {
                             ui.add_space(18.0);
                             widgets::section_label(ui, tr.section_data);
                             ui.add_space(4.0);

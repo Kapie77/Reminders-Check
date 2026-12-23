@@ -899,7 +899,7 @@ mod tests {
             CalendarRule::Annual { month: 12, day: 25 }
         );
         assert_eq!((parsed.events[0].hour, parsed.events[0].minute), (9, 30));
-        assert_eq!(parsed.events[0].sound, Some(NotificationSound::Bell));
+        assert_eq!(parsed.events[0].sound, Some(NotificationSound::Calendar1));
         assert_eq!(
             parsed.events[0].sound_custom.as_deref(),
             Some(r"C:\sounds\natal.mp3")

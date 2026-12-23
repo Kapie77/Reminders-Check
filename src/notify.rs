@@ -26,37 +26,86 @@ pub type ActionCallback = Arc<dyn Fn(NotifyAction) + Send + Sync>;
 #[cfg(target_os = "windows")]
 pub const WINDOWS_APP_ID: &str = "Kapie77.Memori";
 
-const SOUND_CHIME: &[u8] = include_bytes!("../assets/sounds/chime.wav");
-const SOUND_BELL: &[u8] = include_bytes!("../assets/sounds/bell.wav");
-const SOUND_FANFARE: &[u8] = include_bytes!("../assets/sounds/fanfare.wav");
+const SOUND_REMINDER_01: &[u8] = include_bytes!("../assets/sounds/reminder-01.mp3");
+const SOUND_REMINDER_02: &[u8] = include_bytes!("../assets/sounds/reminder-02.mp3");
+const SOUND_REMINDER_03: &[u8] = include_bytes!("../assets/sounds/reminder-03.mp3");
+const SOUND_REMINDER_04: &[u8] = include_bytes!("../assets/sounds/reminder-04.mp3");
+const SOUND_CALENDAR_01: &[u8] = include_bytes!("../assets/sounds/calendar-01.mp3");
+const SOUND_CALENDAR_02: &[u8] = include_bytes!("../assets/sounds/calendar-02.mp3");
+const SOUND_CALENDAR_03: &[u8] = include_bytes!("../assets/sounds/calendar-03.mp3");
+const SOUND_CALENDAR_04: &[u8] = include_bytes!("../assets/sounds/calendar-04.mp3");
+const SOUND_FREE_GAME_01: &[u8] = include_bytes!("../assets/sounds/free-game-01.mp3");
+const SOUND_FREE_GAME_02: &[u8] = include_bytes!("../assets/sounds/free-game-02.mp3");
+const SOUND_FREE_GAME_03: &[u8] = include_bytes!("../assets/sounds/free-game-03.mp3");
+const SOUND_FREE_GAME_04: &[u8] = include_bytes!("../assets/sounds/free-game-04.mp3");
+const SOUND_FREE_GAME_05: &[u8] = include_bytes!("../assets/sounds/free-game-05.mp3");
 
 impl NotificationSound {
-    /// WAV PCM embutido para o som escolhido (`None` quando silencioso).
-    pub fn wav(self) -> Option<&'static [u8]> {
+    /// Áudio MP3 embutido para o som escolhido (`None` quando silencioso).
+    pub fn data(self) -> Option<&'static [u8]> {
         match self {
-            NotificationSound::Chime => Some(SOUND_CHIME),
-            NotificationSound::Bell => Some(SOUND_BELL),
-            NotificationSound::Fanfare => Some(SOUND_FANFARE),
+            NotificationSound::Reminder1 => Some(SOUND_REMINDER_01),
+            NotificationSound::Reminder2 => Some(SOUND_REMINDER_02),
+            NotificationSound::Reminder3 => Some(SOUND_REMINDER_03),
+            NotificationSound::Reminder4 => Some(SOUND_REMINDER_04),
+            NotificationSound::Calendar1 => Some(SOUND_CALENDAR_01),
+            NotificationSound::Calendar2 => Some(SOUND_CALENDAR_02),
+            NotificationSound::Calendar3 => Some(SOUND_CALENDAR_03),
+            NotificationSound::Calendar4 => Some(SOUND_CALENDAR_04),
+            NotificationSound::FreeGame1 => Some(SOUND_FREE_GAME_01),
+            NotificationSound::FreeGame2 => Some(SOUND_FREE_GAME_02),
+            NotificationSound::FreeGame3 => Some(SOUND_FREE_GAME_03),
+            NotificationSound::FreeGame4 => Some(SOUND_FREE_GAME_04),
+            NotificationSound::FreeGame5 => Some(SOUND_FREE_GAME_05),
             NotificationSound::Silent => None,
         }
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn file_stem(self) -> &'static str {
         match self {
-            NotificationSound::Chime => "chime",
-            NotificationSound::Bell => "bell",
-            NotificationSound::Fanfare => "fanfare",
+            NotificationSound::Reminder1 => "reminder-01",
+            NotificationSound::Reminder2 => "reminder-02",
+            NotificationSound::Reminder3 => "reminder-03",
+            NotificationSound::Reminder4 => "reminder-04",
+            NotificationSound::Calendar1 => "calendar-01",
+            NotificationSound::Calendar2 => "calendar-02",
+            NotificationSound::Calendar3 => "calendar-03",
+            NotificationSound::Calendar4 => "calendar-04",
+            NotificationSound::FreeGame1 => "free-game-01",
+            NotificationSound::FreeGame2 => "free-game-02",
+            NotificationSound::FreeGame3 => "free-game-03",
+            NotificationSound::FreeGame4 => "free-game-04",
+            NotificationSound::FreeGame5 => "free-game-05",
             NotificationSound::Silent => "silent",
         }
     }
+}
+
+/// Extrai o áudio embutido para um arquivo temporário estável e retorna o caminho.
+fn embedded_sound_file(sound: NotificationSound) -> Option<std::path::PathBuf> {
+    let bytes = sound.data()?;
+    let dir = std::env::temp_dir().join("memori-sounds");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{}.mp3", sound.file_stem()));
+    let up_to_date = std::fs::metadata(&path)
+        .map(|meta| meta.len() == bytes.len() as u64)
+        .unwrap_or(false);
+    if !up_to_date {
+        let tmp = dir.join(format!("{}.{}.tmp", sound.file_stem(), std::process::id()));
+        std::fs::write(&tmp, bytes).ok()?;
+        if std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::write(&path, bytes);
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+    Some(path)
 }
 
 /// Toca o som escolhido para uma notificação.
 ///
 /// Se `custom` apontar para um arquivo de áudio existente, ele substitui o som
 /// embutido e é reproduzido pelo player/MCI do sistema. Caso contrário, usa o
-/// WAV embutido em memória (Windows) ou um arquivo temporário (Linux/macOS).
+/// MP3 embutido, extraído para um arquivo temporário e tocado pelo player/MCI.
 pub fn play_sound(sound: NotificationSound, custom: Option<&str>) {
     if let Some(path) = custom.map(str::trim).filter(|path| !path.is_empty()) {
         let path = Path::new(path);
@@ -66,55 +115,10 @@ pub fn play_sound(sound: NotificationSound, custom: Option<&str>) {
         }
     }
 
-    let Some(bytes) = sound.wav() else {
+    let Some(path) = embedded_sound_file(sound) else {
         return;
     };
-
-    #[cfg(target_os = "windows")]
-    {
-        use windows::core::PCWSTR;
-        use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-
-        custom_audio::stop();
-
-        // SAFETY: `bytes` é um `&'static [u8]` contendo um WAV PCM completo.
-        // O Windows lê a memória de forma assíncrona e ela permanece válida
-        // durante toda a execução do processo.
-        unsafe {
-            let _ = PlaySoundW(
-                PCWSTR(bytes.as_ptr().cast::<u16>()),
-                None,
-                SND_ASYNC | SND_MEMORY | SND_NODEFAULT,
-            );
-        }
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        use std::process::Command;
-
-        let path = std::env::temp_dir().join(format!("memori-sound-{}.wav", sound.file_stem()));
-        if std::fs::write(&path, bytes).is_err() {
-            return;
-        }
-
-        #[cfg(target_os = "macos")]
-        {
-            let _ = Command::new("afplay").arg(&path).spawn();
-        }
-
-        #[cfg(target_os = "linux")]
-        {
-            if Command::new("paplay").arg(&path).spawn().is_err() {
-                let _ = Command::new("aplay").arg("-q").arg(&path).spawn();
-            }
-        }
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        let _ = bytes;
-    }
+    play_custom_file(&path);
 }
 
 #[cfg(target_os = "windows")]
@@ -143,17 +147,18 @@ fn play_custom_file(path: &Path) {
         .name("memori-custom-sound".to_string())
         .spawn(move || {
             let candidates: [(&str, &[&str]); 4] = [
-                ("paplay", &[]),
                 ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"]),
                 ("mpv", &["--no-video", "--really-quiet"]),
+                ("paplay", &[]),
                 ("aplay", &["-q"]),
             ];
             for (program, args) in candidates {
                 let mut command = Command::new(program);
                 command.args(args).arg(&path);
                 if let Ok(mut child) = command.spawn() {
-                    let _ = child.wait();
-                    return;
+                    if child.wait().is_ok_and(|status| status.success()) {
+                        return;
+                    }
                 }
             }
         });

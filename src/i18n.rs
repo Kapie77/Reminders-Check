@@ -1487,9 +1487,19 @@ impl Tr {
 
     pub fn sound_label(&self, sound: NotificationSound) -> &'static str {
         match sound {
-            NotificationSound::Chime => self.sound_chime,
-            NotificationSound::Bell => self.sound_bell,
-            NotificationSound::Fanfare => self.sound_fanfare,
+            NotificationSound::Reminder1
+            | NotificationSound::Calendar1
+            | NotificationSound::FreeGame1 => self.sound_audio_1,
+            NotificationSound::Reminder2
+            | NotificationSound::Calendar2
+            | NotificationSound::FreeGame2 => self.sound_audio_2,
+            NotificationSound::Reminder3
+            | NotificationSound::Calendar3
+            | NotificationSound::FreeGame3 => self.sound_audio_3,
+            NotificationSound::Reminder4
+            | NotificationSound::Calendar4
+            | NotificationSound::FreeGame4 => self.sound_audio_4,
+            NotificationSound::FreeGame5 => self.sound_audio_5,
             NotificationSound::Silent => self.sound_silent,
         }
     }
@@ -1585,6 +1595,8 @@ define_tr! {
     history_title: "Notification history", "Histórico de notificações", "Historial de notificaciones";
     history_subtitle: "Notifications that already appeared, so you can review anything you may have missed.", "Notificações que já apareceram, para você rever algo que possa ter perdido.", "Notificaciones que ya aparecieron, para que revises algo que hayas podido perder.";
     history_clear: "Clear history", "Limpar histórico", "Limpiar historial";
+    history_remove: "Remove", "Remover", "Quitar";
+    history_removed_toast: "Notification removed from history.", "Notificação removida do histórico.", "Notificación eliminada del historial.";
     history_clear_title: "Clear history?", "Limpar histórico?", "¿Limpiar historial?";
     history_clear_body: "This removes all stored notifications from the history. Your reminders and calendar events are not affected.", "Isso remove todas as notificações salvas do histórico. Seus lembretes e eventos do calendário não são afetados.", "Esto elimina todas las notificaciones guardadas del historial. Tus recordatorios y eventos del calendario no se ven afectados.";
     history_cleared_toast: "Notification history cleared.", "Histórico de notificações limpo.", "Historial de notificaciones borrado.";
@@ -1671,10 +1683,13 @@ define_tr! {
     settings_title: "Settings", "Configurações", "Configuración";
     settings_subtitle: "Adjust appearance, language, calendar date and time formats, startup, notification delivery, free game alerts, remote notifications, and where your data is stored.", "Ajuste aparência, idioma, formatos de data e horário do calendário, inicialização, entrega das notificações, alertas de jogos grátis, notificações remotas e onde seus dados ficam salvos.", "Ajusta apariencia, idioma, formatos de fecha y hora del calendario, inicio, entrega de notificaciones, alertas de juegos gratis, notificaciones remotas y dónde se guardan tus datos.";
     settings_tab_all: "All", "Todos", "Todos";
+    settings_tab_app: "App", "App", "App";
     settings_tab_calendar: "Calendar", "Calendário", "Calendario";
     settings_tab_reminders: "Reminders", "Lembretes", "Recordatorios";
     settings_tab_free_games: "Free games", "Jogos grátis", "Juegos gratis";
-    settings_tab_sounds: "Sounds", "Sons", "Sonidos";
+    menu_import: "Import", "Importar", "Importar";
+    menu_export: "Export", "Exportar", "Exportar";
+    menu_more_actions: "Import / Export", "Importar / Exportar", "Importar / Exportar";
     section_calendar_settings: "CALENDAR", "CALENDÁRIO", "CALENDARIO";
     date_format_title: "Date format", "Formato da data", "Formato de fecha";
     date_format_desc: "Choose the order in which dates are shown.", "Escolha a ordem em que as datas são exibidas.", "Elige el orden en que se muestran las fechas.";
@@ -1724,9 +1739,11 @@ define_tr! {
     sound_reminder_title: "Reminder sound", "Som do lembrete", "Sonido del recordatorio";
     sound_calendar_title: "Calendar event sound", "Som do evento do calendário", "Sonido del evento del calendario";
     sound_free_game_title: "Free game sound", "Som do jogo grátis", "Sonido del juego gratis";
-    sound_chime: "Chime", "Toque", "Toque";
-    sound_bell: "Bell", "Sino", "Campana";
-    sound_fanfare: "Fanfare", "Fanfarra", "Fanfarria";
+    sound_audio_1: "Audio 1", "Áudio 1", "Audio 1";
+    sound_audio_2: "Audio 2", "Áudio 2", "Audio 2";
+    sound_audio_3: "Audio 3", "Áudio 3", "Audio 3";
+    sound_audio_4: "Audio 4", "Áudio 4", "Audio 4";
+    sound_audio_5: "Audio 5", "Áudio 5", "Audio 5";
     sound_silent: "Silent", "Silencioso", "Silencioso";
     sound_custom_file: "Custom audio file", "Arquivo de áudio próprio", "Archivo de audio propio";
     sound_choose_file: "Choose audio file...", "Escolher arquivo de áudio...", "Elegir archivo de audio...";

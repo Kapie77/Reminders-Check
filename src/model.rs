@@ -4,7 +4,7 @@
 // Memori - modelo de dados dos lembretes recorrentes.
 
 use chrono::{DateTime, Datelike, Duration, Local, Months, NaiveDate, Timelike, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
 use crate::i18n::{Language, Tr};
@@ -664,37 +664,122 @@ pub struct NotificationRecord {
 pub const MAX_NOTIFICATION_HISTORY: usize = 500;
 
 /// Sons disponíveis para as notificações nativas e popups do app.
+///
+/// Cada tipo de notificação tem o próprio conjunto de áudios embutidos:
+/// lembretes (4), eventos do calendário (4) e jogos grátis (5), além da opção
+/// silenciosa. Os nomes antigos (`chime`, `bell`, `fanfare`) continuam sendo
+/// aceitos na leitura para preservar configurações já salvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationSound {
-    /// Toque suave de duas notas.
+    #[serde(alias = "chime")]
     #[default]
-    Chime,
-    /// Sino com cauda longa.
-    Bell,
-    /// Fanfarra curta ascendente.
-    Fanfare,
+    Reminder1,
+    Reminder2,
+    Reminder3,
+    Reminder4,
+    #[serde(alias = "bell")]
+    Calendar1,
+    Calendar2,
+    Calendar3,
+    Calendar4,
+    #[serde(alias = "fanfare")]
+    FreeGame1,
+    FreeGame2,
+    FreeGame3,
+    FreeGame4,
+    FreeGame5,
     /// Sem som.
     Silent,
 }
 
 impl NotificationSound {
-    pub const ALL: [NotificationSound; 4] = [
-        NotificationSound::Chime,
-        NotificationSound::Bell,
-        NotificationSound::Fanfare,
-        NotificationSound::Silent,
+    pub const REMINDER_CLIPS: [NotificationSound; 4] = [
+        NotificationSound::Reminder1,
+        NotificationSound::Reminder2,
+        NotificationSound::Reminder3,
+        NotificationSound::Reminder4,
     ];
+
+    pub const CALENDAR_CLIPS: [NotificationSound; 4] = [
+        NotificationSound::Calendar1,
+        NotificationSound::Calendar2,
+        NotificationSound::Calendar3,
+        NotificationSound::Calendar4,
+    ];
+
+    pub const FREE_GAME_CLIPS: [NotificationSound; 5] = [
+        NotificationSound::FreeGame1,
+        NotificationSound::FreeGame2,
+        NotificationSound::FreeGame3,
+        NotificationSound::FreeGame4,
+        NotificationSound::FreeGame5,
+    ];
+
+    /// Áudios embutidos oferecidos para um tipo de notificação.
+    pub fn clips(kind: NotificationKind) -> &'static [NotificationSound] {
+        match kind {
+            NotificationKind::Reminder => &Self::REMINDER_CLIPS,
+            NotificationKind::Calendar => &Self::CALENDAR_CLIPS,
+            NotificationKind::FreeGame => &Self::FREE_GAME_CLIPS,
+        }
+    }
+
+    pub fn default_for(kind: NotificationKind) -> NotificationSound {
+        match kind {
+            NotificationKind::Reminder => NotificationSound::Reminder1,
+            NotificationKind::Calendar => NotificationSound::Calendar1,
+            NotificationKind::FreeGame => NotificationSound::FreeGame1,
+        }
+    }
+
+    /// Indica se o áudio pertence ao conjunto do tipo informado (ou é silencioso).
+    pub fn belongs_to(self, kind: NotificationKind) -> bool {
+        match self {
+            NotificationSound::Silent => true,
+            NotificationSound::Reminder1
+            | NotificationSound::Reminder2
+            | NotificationSound::Reminder3
+            | NotificationSound::Reminder4 => kind == NotificationKind::Reminder,
+            NotificationSound::Calendar1
+            | NotificationSound::Calendar2
+            | NotificationSound::Calendar3
+            | NotificationSound::Calendar4 => kind == NotificationKind::Calendar,
+            NotificationSound::FreeGame1
+            | NotificationSound::FreeGame2
+            | NotificationSound::FreeGame3
+            | NotificationSound::FreeGame4
+            | NotificationSound::FreeGame5 => kind == NotificationKind::FreeGame,
+        }
+    }
+
+    /// Ajusta um som antigo ou de outro tipo para o conjunto correto.
+    pub fn normalized_for(self, kind: NotificationKind) -> NotificationSound {
+        if self.belongs_to(kind) {
+            self
+        } else {
+            Self::default_for(kind)
+        }
+    }
 }
 
 /// Sons escolhidos para cada tipo de notificação.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationSounds {
-    #[serde(default = "default_reminder_sound")]
+    #[serde(
+        default = "default_reminder_sound",
+        deserialize_with = "deserialize_reminder_sound"
+    )]
     pub reminder: NotificationSound,
-    #[serde(default = "default_calendar_sound")]
+    #[serde(
+        default = "default_calendar_sound",
+        deserialize_with = "deserialize_calendar_sound"
+    )]
     pub calendar: NotificationSound,
-    #[serde(default = "default_free_game_sound")]
+    #[serde(
+        default = "default_free_game_sound",
+        deserialize_with = "deserialize_free_game_sound"
+    )]
     pub free_game: NotificationSound,
     /// Arquivo de áudio próprio escolhido pelo usuário (substitui o som embutido).
     #[serde(default)]
@@ -707,11 +792,12 @@ pub struct NotificationSounds {
 
 impl NotificationSounds {
     pub fn sound(&self, kind: NotificationKind) -> NotificationSound {
-        match kind {
+        let value = match kind {
             NotificationKind::Reminder => self.reminder,
             NotificationKind::Calendar => self.calendar,
             NotificationKind::FreeGame => self.free_game,
-        }
+        };
+        value.normalized_for(kind)
     }
 
     pub fn custom_path(&self, kind: NotificationKind) -> Option<&str> {
@@ -737,18 +823,49 @@ impl NotificationSounds {
         self.custom_path(kind)
             .is_some_and(|path| !path.trim().is_empty())
     }
+
+    /// Corrige escolhas antigas ou incompatíveis de acordo com o tipo.
+    pub fn normalize(&mut self) {
+        self.reminder = self.reminder.normalized_for(NotificationKind::Reminder);
+        self.calendar = self.calendar.normalized_for(NotificationKind::Calendar);
+        self.free_game = self.free_game.normalized_for(NotificationKind::FreeGame);
+    }
+}
+
+fn deserialize_reminder_sound<'de, D>(deserializer: D) -> Result<NotificationSound, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = NotificationSound::deserialize(deserializer)?;
+    Ok(value.normalized_for(NotificationKind::Reminder))
+}
+
+fn deserialize_calendar_sound<'de, D>(deserializer: D) -> Result<NotificationSound, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = NotificationSound::deserialize(deserializer)?;
+    Ok(value.normalized_for(NotificationKind::Calendar))
+}
+
+fn deserialize_free_game_sound<'de, D>(deserializer: D) -> Result<NotificationSound, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = NotificationSound::deserialize(deserializer)?;
+    Ok(value.normalized_for(NotificationKind::FreeGame))
 }
 
 fn default_reminder_sound() -> NotificationSound {
-    NotificationSound::Chime
+    NotificationSound::Reminder1
 }
 
 fn default_calendar_sound() -> NotificationSound {
-    NotificationSound::Bell
+    NotificationSound::Calendar1
 }
 
 fn default_free_game_sound() -> NotificationSound {
-    NotificationSound::Fanfare
+    NotificationSound::FreeGame1
 }
 
 impl Default for NotificationSounds {
@@ -1230,7 +1347,7 @@ mod tests {
             Some("western".into()),
             dt(2026, 1, 1, 0, 0),
         );
-        event.sound = Some(NotificationSound::Bell);
+        event.sound = Some(NotificationSound::Calendar1);
         event.sound_custom = Some("C:\\sounds\\natal.mp3".into());
         store.calendar_events.push(event);
         let json = serde_json::to_string_pretty(&store).unwrap();
@@ -1241,7 +1358,10 @@ mod tests {
             back.calendar_events[0].rule,
             CalendarRule::Annual { month: 12, day: 25 }
         );
-        assert_eq!(back.calendar_events[0].sound, Some(NotificationSound::Bell));
+        assert_eq!(
+            back.calendar_events[0].sound,
+            Some(NotificationSound::Calendar1)
+        );
         assert_eq!(
             back.calendar_events[0].sound_custom.as_deref(),
             Some("C:\\sounds\\natal.mp3")
@@ -1256,6 +1376,71 @@ mod tests {
         assert!(old.settings.notification_sounds.reminder_custom.is_none());
         assert!(old.settings.notification_sounds.calendar_custom.is_none());
         assert!(old.settings.notification_sounds.free_game_custom.is_none());
+    }
+
+    #[test]
+    fn notification_sounds_have_distinct_category_clips_and_legacy_aliases() {
+        assert_eq!(
+            NotificationSound::clips(NotificationKind::Reminder).len(),
+            4
+        );
+        assert_eq!(
+            NotificationSound::clips(NotificationKind::Calendar).len(),
+            4
+        );
+        assert_eq!(
+            NotificationSound::clips(NotificationKind::FreeGame).len(),
+            5
+        );
+        for sound in NotificationSound::REMINDER_CLIPS {
+            assert!(sound.belongs_to(NotificationKind::Reminder));
+            assert!(!sound.belongs_to(NotificationKind::Calendar));
+            assert!(!sound.belongs_to(NotificationKind::FreeGame));
+        }
+        for sound in NotificationSound::CALENDAR_CLIPS {
+            assert!(sound.belongs_to(NotificationKind::Calendar));
+            assert!(!sound.belongs_to(NotificationKind::Reminder));
+            assert!(!sound.belongs_to(NotificationKind::FreeGame));
+        }
+        for sound in NotificationSound::FREE_GAME_CLIPS {
+            assert!(sound.belongs_to(NotificationKind::FreeGame));
+            assert!(!sound.belongs_to(NotificationKind::Reminder));
+            assert!(!sound.belongs_to(NotificationKind::Calendar));
+        }
+
+        // Configurações antigas (chime/bell/fanfare) migram para o primeiro áudio do tipo certo.
+        let legacy: Settings = serde_json::from_str(
+            r#"{"notification_sounds":{"reminder":"chime","calendar":"bell","free_game":"fanfare"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            legacy.notification_sounds.reminder,
+            NotificationSound::Reminder1
+        );
+        assert_eq!(
+            legacy.notification_sounds.calendar,
+            NotificationSound::Calendar1
+        );
+        assert_eq!(
+            legacy.notification_sounds.free_game,
+            NotificationSound::FreeGame1
+        );
+
+        // Valores de outro tipo são normalizados ao carregar.
+        let mixed: NotificationSounds =
+            serde_json::from_str(r#"{"reminder":"bell","calendar":"fanfare","free_game":"chime"}"#)
+                .unwrap();
+        assert_eq!(mixed.reminder, NotificationSound::Reminder1);
+        assert_eq!(mixed.calendar, NotificationSound::Calendar1);
+        assert_eq!(mixed.free_game, NotificationSound::FreeGame1);
+
+        let custom: NotificationSounds = serde_json::from_str(
+            r#"{"reminder":"reminder3","calendar":"calendar4","free_game":"free_game5"}"#,
+        )
+        .unwrap();
+        assert_eq!(custom.reminder, NotificationSound::Reminder3);
+        assert_eq!(custom.calendar, NotificationSound::Calendar4);
+        assert_eq!(custom.free_game, NotificationSound::FreeGame5);
     }
 
     #[test]
