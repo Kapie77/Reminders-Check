@@ -24,6 +24,7 @@ pub const IMPORTED_SOURCE: &str = "import";
 
 pub const MAX_IMPORT_EVENTS: usize = 2000;
 pub const MAX_FETCH_BYTES: usize = 2 * 1024 * 1024;
+const MAX_CALENDAR_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_IMAGE_FILE_BYTES: u64 = 15 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION: u32 = 900;
 
@@ -331,18 +332,26 @@ pub struct ImportedCalendar {
 }
 
 /// Exporta eventos do calendário em JSON legível (reimportável pelo app).
+/// Áudios próprios dos eventos são embutidos como data URLs para que o
+/// arquivo continue funcionando em outro computador.
 pub fn export_events(
     path: &Path,
     events: &[CalendarEvent],
     name: Option<&str>,
 ) -> Result<usize, String> {
+    let mut portable = events.to_vec();
+    for event in &mut portable {
+        if let Some(custom) = event.sound_custom.as_deref() {
+            event.sound_custom_data = storage::sound_file_data_url(Path::new(custom.trim()));
+        }
+    }
     let payload = serde_json::json!({
         "app": storage::APP_NAME,
-        "format": 1,
+        "format": 2,
         "kind": "calendar",
         "exported_at": Utc::now(),
         "name": name.unwrap_or("My calendar"),
-        "events": events,
+        "events": portable,
     });
     let mut json = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
     json.push('\n');
@@ -353,7 +362,7 @@ pub fn export_events(
 /// Lê e interpreta um arquivo de calendário local (JSON ou ICS).
 pub fn import_calendar_file(path: &Path, tr: &Tr) -> Result<ImportedCalendar, String> {
     let meta = fs::metadata(path).map_err(|e| tr.import_read_failed(&e.to_string()))?;
-    if meta.len() > 5 * 1024 * 1024 {
+    if meta.len() > MAX_CALENDAR_FILE_BYTES {
         return Err(tr.calendar_too_large.to_string());
     }
     let text = fs::read_to_string(path).map_err(|e| tr.import_read_failed(&e.to_string()))?;
@@ -423,6 +432,7 @@ fn parse_json_calendar(text: &str, tr: &Tr) -> Result<ImportedCalendar, String> 
         return Err(tr.calendar_invalid.to_string());
     }
     storage::sanitize_calendar_events(&mut events, tr);
+    storage::materialize_event_sounds(&mut events);
     Ok(ImportedCalendar { name, events })
 }
 
@@ -523,6 +533,13 @@ fn parse_event_value(raw: &Value, tr: &Tr, now: DateTime<Utc>) -> Option<Calenda
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let sound_custom_data = obj
+        .get("sound_custom_data")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| {
+            !s.is_empty() && s.len() <= storage::MAX_SOUND_DATA_URL && s.starts_with("data:audio/")
+        });
 
     let _ = tr;
     Some(CalendarEvent {
@@ -535,6 +552,7 @@ fn parse_event_value(raw: &Value, tr: &Tr, now: DateTime<Utc>) -> Option<Calenda
         image,
         sound,
         sound_custom,
+        sound_custom_data,
         last_fired_year,
         source,
         created_at,
@@ -640,6 +658,7 @@ fn parse_ics_calendar(text: &str, tr: &Tr) -> Result<ImportedCalendar, String> {
                             image: None,
                             sound: None,
                             sound_custom: None,
+                            sound_custom_data: None,
                             last_fired_year: None,
                             source: Some(IMPORTED_SOURCE.to_string()),
                             created_at: now,
@@ -925,6 +944,45 @@ mod tests {
         assert_eq!(imported.events.len(), 5);
         assert_eq!(imported.events[0].id, packs[0].events[0].id);
         assert!(imported.events[0].image.is_some());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn exported_calendar_embeds_custom_audio() {
+        let tr = Language::En.tr();
+        let dir = std::env::temp_dir().join(format!("rc-cal-audio-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let audio_path = dir.join("festa.mp3");
+        let audio_bytes = b"ID3-calendar-audio-test";
+        fs::write(&audio_path, audio_bytes).unwrap();
+        let mut event =
+            CalendarEvent::new_annual("Festa", "", 12, 31, 23, 30, None, None, Utc::now());
+        event.sound_custom = Some(audio_path.display().to_string());
+        let export_path = dir.join("calendar.json");
+        export_events(
+            &export_path,
+            std::slice::from_ref(&event),
+            Some("Minha agenda"),
+        )
+        .unwrap();
+        let exported: Value =
+            serde_json::from_str(&fs::read_to_string(&export_path).unwrap()).unwrap();
+        assert!(exported["events"][0]["sound_custom_data"]
+            .as_str()
+            .is_some_and(|data| data.starts_with("data:audio/mpeg;base64,")));
+
+        fs::remove_file(&audio_path).unwrap();
+        let imported = import_calendar_file(&export_path, tr).unwrap();
+        let restored = imported.events[0]
+            .sound_custom
+            .as_deref()
+            .expect("custom event audio restored");
+        assert!(restored.ends_with("festa.mp3"));
+        assert_eq!(fs::read(restored).unwrap(), audio_bytes);
+        assert!(imported.events[0].sound_custom_data.is_none());
+        if let Some(parent) = Path::new(restored).parent() {
+            let _ = fs::remove_dir_all(parent);
+        }
         let _ = fs::remove_dir_all(dir);
     }
 

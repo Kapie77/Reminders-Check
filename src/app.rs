@@ -369,6 +369,8 @@ struct PendingImport {
     scope: storage::BackupScope,
     reminders: Vec<Reminder>,
     calendar_events: Vec<CalendarEvent>,
+    reminder_sound: Option<String>,
+    calendar_sound: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1068,6 +1070,7 @@ impl RemindersApp {
                     image,
                     sound,
                     sound_custom,
+                    sound_custom_data: None,
                     last_fired_year: None,
                     source: None,
                     created_at: self.now,
@@ -1271,7 +1274,19 @@ impl RemindersApp {
             self.toast(ToastKind::Error, message);
             return;
         }
-        let path_text = path.display().to_string();
+        let path_text = match storage::store_custom_sound(path) {
+            Ok(path) => path,
+            Err(storage::StoreSoundError::TooLarge) => {
+                let message = self.tr().sound_custom_too_large;
+                self.toast(ToastKind::Error, message);
+                return;
+            }
+            Err(storage::StoreSoundError::Unreadable) => {
+                let message = self.tr().sound_custom_unreadable;
+                self.toast(ToastKind::Error, message);
+                return;
+            }
+        };
         if let Some(editor) = self.event_editor.as_mut() {
             editor.sound = None;
             editor.sound_custom = Some(path_text.clone());
@@ -1288,7 +1303,19 @@ impl RemindersApp {
             self.toast(ToastKind::Error, message);
             return;
         }
-        let path_text = path.display().to_string();
+        let path_text = match storage::store_custom_sound(path) {
+            Ok(path) => path,
+            Err(storage::StoreSoundError::TooLarge) => {
+                let message = self.tr().sound_custom_too_large;
+                self.toast(ToastKind::Error, message);
+                return;
+            }
+            Err(storage::StoreSoundError::Unreadable) => {
+                let message = self.tr().sound_custom_unreadable;
+                self.toast(ToastKind::Error, message);
+                return;
+            }
+        };
         let sound = {
             let (value, custom) = self.store.settings.notification_sounds.slot_mut(kind);
             *custom = Some(path_text.clone());
@@ -2221,11 +2248,23 @@ impl RemindersApp {
                 } else if imported.reminders.is_empty() && imported.calendar_events.is_empty() {
                     self.toast(ToastKind::Info, tr.import_empty_scope);
                 } else {
+                    let reminder_sound = if scope.includes_reminders() {
+                        imported.notification_sounds.reminder
+                    } else {
+                        None
+                    };
+                    let calendar_sound = if scope.includes_calendar() {
+                        imported.notification_sounds.calendar
+                    } else {
+                        None
+                    };
                     self.pending_import = Some(PendingImport {
                         path: path.to_path_buf(),
                         scope,
                         reminders: imported.reminders,
                         calendar_events: imported.calendar_events,
+                        reminder_sound,
+                        calendar_sound,
                     });
                 }
             }
@@ -2236,21 +2275,53 @@ impl RemindersApp {
         }
     }
 
+    /// Aplica os áudios próprios de lembrete/calendário trazidos pelo backup.
+    /// Na mesclagem, só preenche se ainda não houver um áudio válido; na
+    /// substituição, usa o do backup quando presente.
+    fn apply_imported_sounds(
+        &mut self,
+        reminder_sound: Option<String>,
+        calendar_sound: Option<String>,
+        replace: bool,
+    ) {
+        let sounds = &mut self.store.settings.notification_sounds;
+        let apply = |slot: &mut Option<String>, incoming: Option<String>, replace: bool| {
+            let Some(path) = incoming else {
+                return;
+            };
+            let has_valid_current = slot
+                .as_deref()
+                .map(str::trim)
+                .filter(|current| !current.is_empty())
+                .is_some_and(|current| Path::new(current).is_file());
+            if replace || !has_valid_current {
+                *slot = Some(path);
+            }
+        };
+        apply(&mut sounds.reminder_custom, reminder_sound, replace);
+        apply(&mut sounds.calendar_custom, calendar_sound, replace);
+    }
+
     fn apply_import_merge(&mut self) {
         let Some(pending) = self.pending_import.take() else {
             return;
         };
+        let PendingImport {
+            scope,
+            reminders,
+            calendar_events,
+            reminder_sound,
+            calendar_sound,
+            ..
+        } = pending;
         let (added_reminders, skipped_reminders) =
-            storage::merge_reminders(&mut self.store.reminders, pending.reminders);
-        let (added_events, skipped_events) = storage::merge_calendar_events(
-            &mut self.store.calendar_events,
-            pending.calendar_events,
-        );
+            storage::merge_reminders(&mut self.store.reminders, reminders);
+        let (added_events, skipped_events) =
+            storage::merge_calendar_events(&mut self.store.calendar_events, calendar_events);
+        self.apply_imported_sounds(reminder_sound, calendar_sound, false);
         self.persist();
         let tr = self.tr();
-        let added_text = backup_scope_counts(&tr, pending.scope, added_reminders, added_events);
-        let skipped_reminders = skipped_reminders;
-        let skipped_events = skipped_events;
+        let added_text = backup_scope_counts(&tr, scope, added_reminders, added_events);
         let skipped_text = (skipped_reminders + skipped_events > 0)
             .then(|| tr.skipped_summary(skipped_reminders, skipped_events));
         let message = tr.import_merged(&added_text, skipped_text.as_deref());
@@ -2261,17 +2332,26 @@ impl RemindersApp {
         let Some(pending) = self.pending_import.take() else {
             return;
         };
-        let reminders = pending.reminders.len();
-        let events = pending.calendar_events.len();
-        if pending.scope.includes_reminders() {
-            self.store.reminders = pending.reminders;
+        let PendingImport {
+            scope,
+            reminders,
+            calendar_events,
+            reminder_sound,
+            calendar_sound,
+            ..
+        } = pending;
+        let reminder_count = reminders.len();
+        let events_count = calendar_events.len();
+        if scope.includes_reminders() {
+            self.store.reminders = reminders;
         }
-        if pending.scope.includes_calendar() {
-            self.store.calendar_events = pending.calendar_events;
+        if scope.includes_calendar() {
+            self.store.calendar_events = calendar_events;
         }
+        self.apply_imported_sounds(reminder_sound, calendar_sound, true);
         self.persist();
         let tr = self.tr();
-        let count_text = backup_scope_counts(&tr, pending.scope, reminders, events);
+        let count_text = backup_scope_counts(&tr, scope, reminder_count, events_count);
         let message = tr.import_replaced(&count_text);
         self.toast(ToastKind::Success, message);
     }

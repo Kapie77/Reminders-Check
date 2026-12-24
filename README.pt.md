@@ -35,7 +35,7 @@ Aplicativo desktop nativo em Rust, leve, com temas escuro (inspirado no launcher
 - **Segundo plano e bandeja do sistema por padrão**: ao fechar a janela, o app continua rodando na bandeja para avisar dos lembretes e dos eventos do calendário. O menu da bandeja tem *Abrir*, *Novo lembrete* e *Sair*, e um clique esquerdo no ícone traz a janela de volta.
 - **Iniciar com o computador por padrão**: o app abre minimizado na bandeja junto com o sistema. A cada execução, o caminho do executável no item de inicialização automática é atualizado.
 - **Instância única**: abrir o executável de novo traz a janela da instância que já está rodando; nunca ficam duas bandejas abertas.
-- **Backup em JSON**: exporte e importe seus lembretes **e eventos do calendário** para levar para outro computador ou recuperar depois de formatar. Na importação, escolha **mesclar** (adiciona só os itens novos, sem duplicar) ou **substituir**.
+- **Backup em JSON**: exporte e importe seus lembretes **e eventos do calendário** para levar para outro computador ou recuperar depois de formatar. Na importação, escolha **mesclar** (adiciona só os itens novos, sem duplicar) ou **substituir**. Áudios próprios escolhidos para eventos do calendário e para os sons de notificação de lembrete/calendário são embutidos no backup (até 16 MB cada), então continuam funcionando mesmo se o arquivo original for movido ou o backup for restaurado em outro computador.
 - **Organização**: grupos recolhíveis **Calendário**, **Lembretes** e **Jogos Grátis** na barra lateral; busca, filtros *Todos / Vencidos / Ativos / Pausados*, pausar e retomar, editar, excluir com confirmação, link clicável, barra de progresso do ciclo e contagem regressiva.
 - **Dados locais**: tudo fica salvo no seu computador. O único tráfego de saída é para o Telegram/Discord (somente se você ativar esses canais), para URLs de calendário que você pedir para importar e para os feeds de jogos grátis e CDNs de imagens das lojas (GamerPower, Epic Games Store e os servidores das capas) quando a tela de Jogos Grátis é verificada ou os alertas de Jogos Grátis estão ativados.
 
@@ -325,14 +325,15 @@ O formato do backup é:
 ```json
 {
   "app": "Memori",
-  "format": 2,
+  "format": 3,
   "exported_at": "2026-12-19T18:00:00Z",
   "reminders": [ ... ],
-  "calendar_events": [ ... ]
+  "calendar_events": [ ... ],
+  "notification_sounds": { ... }
 }
 ```
 
-A importação também aceita backups antigos do formato 1 (somente lembretes), backups exportados com o nome antigo Reminders Check, um arquivo de dados do app ou uma lista simples de lembretes. Configurações e credenciais de notificações remotas não fazem parte dos backups.
+A importação também aceita backups antigos dos formatos 1 e 2, backups exportados com o nome antigo Reminders Check, um arquivo de dados do app ou uma lista simples de lembretes. Configurações e credenciais de notificações remotas não fazem parte dos backups, exceto os áudios próprios dos sons de lembrete/calendário (embutidos em `notification_sounds`) e dos eventos (embutidos em cada evento como `sound_custom_data`). A exportação de calendário na tela **Calendários** também embute os áudios próprios dos eventos.
 
 ### Onde ficam os dados
 

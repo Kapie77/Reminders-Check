@@ -36,7 +36,7 @@ A lightweight native desktop app built with Rust, with dark (Epic Games–inspir
 - **Background and system tray by default**: when you close the window, the app stays running in the tray to alert you about reminders and calendar events. The tray menu has *Open*, *New reminder* and *Quit*, and left-clicking the icon brings the window back.
 - **Start with the computer by default**: the app launches minimized in the tray together with the system. On every launch, the autostart entry is re-synced with the current executable path.
 - **Single instance**: opening the executable again brings the window of the instance that is already running to the front; there are never two tray icons.
-- **JSON backup**: export and import your reminders **and calendar events** to move them to another computer or recover them after formatting. Hovering **Export backup** or **Import backup** (in Settings or in the sidebar menu) reveals the scope choices: everything (calendars and reminders), calendar only, or reminders only. When importing, choose **merge** (adds only new items, without duplicates) or **replace**.
+- **JSON backup**: export and import your reminders **and calendar events** to move them to another computer or recover them after formatting. Hovering **Export backup** or **Import backup** (in Settings or in the sidebar menu) reveals the scope choices: everything (calendars and reminders), calendar only, or reminders only. When importing, choose **merge** (adds only new items, without duplicates) or **replace**. Custom audio files selected for calendar events and for reminder/calendar notification sounds are embedded in the backup (up to 16 MB each), so they keep working even if the original file is moved or the backup is restored on another computer.
 - **Organization**: collapsible **Calendar**, **Reminders** and **Free Games** sidebar groups; search, *All / Overdue / Active / Paused* filters, pause and resume, edit, delete with confirmation, clickable link, cycle progress bar and countdown.
 - **Local data**: everything is stored on your computer. The only outbound traffic is to Telegram/Discord (only if you enable those channels), to calendar URLs you explicitly ask to import, and to the free game feeds and store image CDNs (GamerPower, Epic Games Store, Lenovo Game Key Drops with a Web Archive fallback when the Lenovo page is blocked, and the stores' cover image hosts) when the Free Games screen is checked or Free Games alerts are enabled.
 
@@ -328,14 +328,15 @@ The backup format is:
 ```json
 {
   "app": "Memori",
-  "format": 2,
+  "format": 3,
   "exported_at": "2026-12-19T18:00:00Z",
   "reminders": [ ... ],
-  "calendar_events": [ ... ]
+  "calendar_events": [ ... ],
+  "notification_sounds": { ... }
 }
 ```
 
-Import also accepts older format 1 backups (reminders only), backups exported by the old Reminders Check name, an app data file or a plain list of reminders. Settings and remote notification credentials are not part of backups.
+Import also accepts older format 1 and 2 backups, backups exported by the old Reminders Check name, an app data file or a plain list of reminders. Settings and remote notification credentials are not part of backups, except the custom audio files for reminder/calendar notification sounds (embedded in `notification_sounds`) and custom event sounds (embedded in each event as `sound_custom_data`). Calendar exports on the **Calendars** screen also embed event custom audio the same way.
 
 ### Where the data is stored
 

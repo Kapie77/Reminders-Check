@@ -362,6 +362,9 @@ pub struct CalendarEvent {
     /// Arquivo de áudio próprio opcional para este evento.
     #[serde(default)]
     pub sound_custom: Option<String>,
+    /// Áudio próprio embutido como data URL apenas em exportações/importações.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_custom_data: Option<String>,
     /// Ano em que o popup já foi exibido por último.
     #[serde(default)]
     pub last_fired_year: Option<i32>,
@@ -400,6 +403,7 @@ impl CalendarEvent {
             image,
             sound: None,
             sound_custom: None,
+            sound_custom_data: None,
             last_fired_year: None,
             source,
             created_at: now,
@@ -426,6 +430,7 @@ impl CalendarEvent {
             image,
             sound: None,
             sound_custom: None,
+            sound_custom_data: None,
             last_fired_year: None,
             source,
             created_at: now,
