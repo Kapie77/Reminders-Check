@@ -570,6 +570,17 @@ fn backup_scope_counts(
     }
 }
 
+/// Moldura de popup no mesmo estilo dos grupos da navegação lateral
+/// (`Calendars`, `Reminders`, `Free games`, `History`).
+fn sidebar_group_popup_frame(ui: &Ui) -> egui::Frame {
+    let palette = theme::p();
+    egui::Frame::menu(ui.style())
+        .fill(palette.nav_bg)
+        .corner_radius(theme::rounded(11))
+        .stroke(Stroke::new(1.0, palette.border))
+        .inner_margin(Margin::symmetric(6, 5))
+}
+
 /// Menu suspenso com os escopos de backup, aberto enquanto o ponteiro estiver
 /// sobre o botão ou sobre o próprio menu.
 fn backup_scope_menu(
@@ -591,9 +602,7 @@ fn backup_scope_menu(
     };
     let mut open = response.hovered() || over_popup;
     let mut chosen = None;
-    let menu_frame = egui::Frame::menu(ui.style())
-        .fill(theme::p().sidebar)
-        .inner_margin(Margin::same(6));
+    let menu_frame = sidebar_group_popup_frame(ui);
     if let Some(inner) = egui::Popup::from_response(response)
         .id(popup_id)
         .align(align)
@@ -604,14 +613,15 @@ fn backup_scope_menu(
         .width(width)
         .show(|ui| {
             ui.set_min_width((width - 12.0).max(80.0));
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = 2.0;
             let scopes = storage::BackupScope::ALL;
             for scope in scopes {
-                if widgets::button_full(
+                if widgets::nav_sub_item(
                     ui,
                     backup_scope_label(tr, scope),
-                    ButtonKind::Secondary,
-                    36.0,
+                    None,
+                    false,
+                    NavTone::Neutral,
                 )
                 .clicked()
                 {
@@ -2640,9 +2650,7 @@ impl RemindersApp {
                     }
                     let dots = widgets::three_dots_button(ui, ButtonKind::Secondary, dots_size)
                         .on_hover_text(tr.menu_more_actions);
-                    let menu_frame = egui::Frame::menu(ui.style())
-                        .fill(theme::p().sidebar)
-                        .inner_margin(Margin::same(6));
+                    let menu_frame = sidebar_group_popup_frame(ui);
                     egui::Popup::menu(&dots)
                         .align(egui::RectAlign::TOP_END)
                         .gap(6.0)
@@ -2650,12 +2658,13 @@ impl RemindersApp {
                         .width(188.0)
                         .show(|ui| {
                             ui.set_min_width(174.0);
-                            ui.spacing_mut().item_spacing.y = 6.0;
-                            let import_item = widgets::button_full(
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            let import_item = widgets::nav_sub_item(
                                 ui,
                                 tr.menu_import,
-                                ButtonKind::Secondary,
-                                36.0,
+                                None,
+                                false,
+                                NavTone::Neutral,
                             );
                             if import_item.clicked() {
                                 menu_import = Some(storage::BackupScope::Everything);
@@ -2672,11 +2681,12 @@ impl RemindersApp {
                                 menu_import = Some(scope);
                                 ui.close();
                             }
-                            let export_item = widgets::button_full(
+                            let export_item = widgets::nav_sub_item(
                                 ui,
                                 tr.menu_export,
-                                ButtonKind::Secondary,
-                                36.0,
+                                None,
+                                false,
+                                NavTone::Neutral,
                             );
                             if export_item.clicked() {
                                 menu_export = Some(storage::BackupScope::Everything);
@@ -2712,7 +2722,13 @@ impl RemindersApp {
         // Marca do app no topo da barra lateral.
         ui.horizontal(|ui| {
             if let Some(texture) = self.icon_texture.clone() {
-                widgets::app_mark_framed(ui, &texture, 48.0, theme::p().accent, None);
+                widgets::app_mark_framed(
+                    ui,
+                    &texture,
+                    48.0,
+                    theme::p().surface_3,
+                    Some(theme::p().border_strong),
+                );
             }
             ui.add_space(2.0);
             ui.vertical(|ui| {
@@ -4927,7 +4943,13 @@ impl RemindersApp {
         ui.vertical_centered(|ui| {
             if no_reminders {
                 if let Some(texture) = self.icon_texture.clone() {
-                    widgets::app_mark_framed(ui, &texture, 86.0, theme::p().accent, None);
+                    widgets::app_mark_framed(
+                        ui,
+                        &texture,
+                        86.0,
+                        theme::p().surface_3,
+                        Some(theme::p().border_strong),
+                    );
                 }
                 ui.add_space(18.0);
                 ui.label(
@@ -7098,8 +7120,9 @@ impl RemindersApp {
             .backdrop_color(theme::p().backdrop)
             .show(ctx, |ui| {
                 ui.set_width(480.0);
+                let hero_width = ui.available_width();
                 if let Some(texture) = &texture {
-                    draw_cover_image(ui, texture, vec2(432.0, 220.0));
+                    draw_cover_image(ui, texture, vec2(hero_width, 220.0));
                 } else {
                     notification_thumb_ui(
                         ui,
@@ -7107,7 +7130,7 @@ impl RemindersApp {
                         "📅",
                         theme::p().accent_hover,
                         theme::accent_soft(),
-                        vec2(432.0, 140.0),
+                        vec2(hero_width, 140.0),
                     );
                 }
                 ui.add_space(12.0);
@@ -7227,7 +7250,7 @@ impl RemindersApp {
                     "⏰",
                     theme::p().warning,
                     theme::alpha(theme::p().warning, 34),
-                    vec2(432.0, 140.0),
+                    vec2(ui.available_width(), 140.0),
                 );
                 ui.add_space(12.0);
                 widgets::category_chip(
