@@ -1,20 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kapie77
 //
-// Memori - jogos grátis: fontes (GamerPower e Epic Games Store),
-// filtragem, remoção de duplicados e geração de alertas.
+// Memori - jogos grátis: fontes (GamerPower, Epic Games Store e Lenovo Game
+// Key Drops), filtragem, remoção de duplicados e geração de alertas.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::time::Duration;
 
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_json::Value;
 
 use crate::model::{FreeGamesSettings, PlatformFilter};
 
 pub const GAMERPOWER_URL: &str = "https://www.gamerpower.com/api/giveaways?platform=pc";
 pub const EPIC_URL: &str = "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US";
+pub const LENOVO_URL: &str = "https://gaming.lenovo.com/game-key-drops";
+/// Fallback usado quando o site da Lenovo bloqueia a leitura direta (Akamai/Queue-it).
+pub const LENOVO_ARCHIVE_URL: &str =
+    "https://web.archive.org/web/2id_/https://gaming.lenovo.com/game-key-drops";
+/// Fallback secundário do Web Archive (modo iframe), usado se o replay bruto recusar a leitura.
+pub const LENOVO_ARCHIVE_IFRAME_URL: &str =
+    "https://web.archive.org/web/2if_/https://gaming.lenovo.com/game-key-drops";
 
 pub const MAX_FETCH_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
@@ -28,7 +35,7 @@ pub const MAX_POLL_MINUTES: u32 = 24 * 60;
 pub const POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
 /// Lojas exibidas no filtro de lojas das configurações.
-pub const KNOWN_STORES: [&str; 8] = [
+pub const KNOWN_STORES: [&str; 9] = [
     "Epic Games",
     "Steam",
     "GOG",
@@ -36,6 +43,7 @@ pub const KNOWN_STORES: [&str; 8] = [
     "STOVE",
     "IndieGala",
     "DRM-Free",
+    "Lenovo",
     "PC",
 ];
 
@@ -159,29 +167,47 @@ pub struct AlertBatch {
     pub new_alerts: Vec<FreeGame>,
 }
 
-/// Baixa e combina as ofertas das duas fontes. Se uma falhar, a outra ainda
-/// é usada; só retorna erro quando ambas falham.
+/// Baixa e combina as ofertas das três fontes. Se uma falhar, as demais ainda
+/// são usadas; só retorna erro quando todas falham.
 pub fn fetch_games() -> Result<Vec<FreeGame>, FetchError> {
     let now = Utc::now();
     let gamerpower = fetch_url(GAMERPOWER_URL).and_then(|text| parse_gamerpower(&text, now));
     let epic = fetch_url(EPIC_URL).and_then(|text| parse_epic(&text, now));
-    match (gamerpower, epic) {
-        (Ok(gp), Ok(ep)) => {
-            let mut games = merge_games(gp, ep);
-            sort_games(&mut games, now);
-            Ok(games)
-        }
-        (Ok(gp), Err(_)) => {
-            let mut games = merge_games(gp, Vec::new());
-            sort_games(&mut games, now);
-            Ok(games)
-        }
-        (Err(_), Ok(ep)) => {
-            let mut games = merge_games(Vec::new(), ep);
-            sort_games(&mut games, now);
-            Ok(games)
-        }
-        (Err(_), Err(_)) => Err(FetchError::Network),
+    let lenovo = fetch_lenovo(now);
+    let mut any_ok = false;
+    let mut gamerpower_games = Vec::new();
+    let mut epic_games = Vec::new();
+    let mut lenovo_games = Vec::new();
+    if let Ok(games) = gamerpower {
+        any_ok = true;
+        gamerpower_games = games;
+    }
+    if let Ok(games) = epic {
+        any_ok = true;
+        epic_games = games;
+    }
+    if let Ok(games) = lenovo {
+        any_ok = true;
+        lenovo_games = games;
+    }
+    if !any_ok {
+        return Err(FetchError::Network);
+    }
+    let merged = merge_games(gamerpower_games, epic_games);
+    let mut games = merge_source_lists([merged, lenovo_games]);
+    sort_games(&mut games, now);
+    Ok(games)
+}
+
+fn fetch_lenovo(now: DateTime<Utc>) -> Result<Vec<FreeGame>, FetchError> {
+    match fetch_url(LENOVO_URL).and_then(|text| parse_lenovo(&text, now)) {
+        Ok(games) => Ok(games),
+        Err(_) => match fetch_url(LENOVO_ARCHIVE_URL).and_then(|text| parse_lenovo(&text, now)) {
+            Ok(games) => Ok(games),
+            Err(_) => {
+                fetch_url(LENOVO_ARCHIVE_IFRAME_URL).and_then(|text| parse_lenovo(&text, now))
+            }
+        },
     }
 }
 
@@ -623,24 +649,443 @@ fn epic_worth(element: &Value) -> Option<String> {
     }
 }
 
-/// Junta as duas fontes, removendo duplicados por id e por título normalizado.
-/// Quando o mesmo jogo aparece nas duas, a entrada oficial da Epic prevalece.
-/// Os ids de todas as fontes ficam guardados como aliases, para que a oferta
-/// não volte a alertar quando uma das fontes atrasar a remoção.
+const LENOVO_HERO_MARKER: &str = "data-block-name=\"new-hero-banner\"";
+
+struct HtmlLink {
+    href: String,
+    label: String,
+}
+
+/// Interpreta a página de Game Key Drops da Lenovo (renderizada pelo Bettermode).
+/// Cada bloco de destaque com título, descrição e link vira uma oferta de chave.
+pub fn parse_lenovo(html: &str, now: DateTime<Utc>) -> Result<Vec<FreeGame>, FetchError> {
+    if !html.contains(LENOVO_HERO_MARKER) {
+        return Err(FetchError::InvalidData);
+    }
+    let mut games: Vec<FreeGame> = Vec::new();
+    for part in html.split(LENOVO_HERO_MARKER).skip(1) {
+        let segment = match part.find("data-block-name=\"") {
+            Some(index) => &part[..index],
+            None => part,
+        };
+        let lower = segment.to_ascii_lowercase();
+        let Some(title_html) = element_inner(segment, &lower, "h2") else {
+            continue;
+        };
+        let title = clean_text(&strip_html_tags(title_html));
+        if title.is_empty() || title.eq_ignore_ascii_case("Game Key Drops") {
+            continue;
+        }
+        let description = element_inner(segment, &lower, "p")
+            .map(|inner| clean_text(&strip_html_tags(inner)))
+            .unwrap_or_default();
+        let links = extract_links(segment);
+        let Some(url) = choose_lenovo_url(&links) else {
+            continue;
+        };
+        let starts_at = match lenovo_start_date(&description, now) {
+            Ok(value) => value,
+            Err(()) => continue,
+        };
+        let image_url = first_img_src(segment)
+            .map(|src| src.trim().to_string())
+            .filter(|src| is_safe_http_url(src));
+        let id = format!("lenovo:{}", lenovo_slug(&url, &title));
+        if games.iter().any(|game| game.id == id) {
+            continue;
+        }
+        let description = truncate_chars(&description, MAX_DESCRIPTION_CHARS);
+        games.push(FreeGame {
+            id,
+            source_ids: Vec::new(),
+            title,
+            store: "Lenovo",
+            kind: FreeGameKind::Game,
+            key_giveaway: true,
+            description,
+            worth: None,
+            url,
+            image_url,
+            published_at: None,
+            starts_at,
+            end_at: None,
+            platforms: vec!["PC".to_string()],
+        });
+    }
+    Ok(games)
+}
+
+fn strip_html_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    decode_html_entities(&out)
+}
+
+fn decode_html_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(index) = rest.find('&') {
+        out.push_str(&rest[..index]);
+        let tail = &rest[index..];
+        let Some(semi) = tail.find(';') else {
+            out.push_str(tail);
+            return out;
+        };
+        if semi == 0 || semi > 12 {
+            out.push('&');
+            rest = &tail[1..];
+            continue;
+        }
+        let entity = &tail[1..semi];
+        let name = entity.to_ascii_lowercase();
+        let decoded: Option<char> = match name.as_str() {
+            "amp" => Some('&'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "nbsp" => Some(' '),
+            "ndash" => Some('–'),
+            "mdash" => Some('—'),
+            "hellip" => Some('…'),
+            "rsquo" => Some('’'),
+            "lsquo" => Some('‘'),
+            "rdquo" => Some('”'),
+            "ldquo" => Some('“'),
+            _ => {
+                if let Some(hex) = name.strip_prefix("#x") {
+                    u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+                } else if let Some(decimal) = name.strip_prefix('#') {
+                    decimal.parse::<u32>().ok().and_then(char::from_u32)
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some(ch) = decoded {
+            out.push(ch);
+            rest = &tail[semi + 1..];
+        } else {
+            out.push('&');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn find_tag_start(lower: &str, from: usize, tag: &str) -> Option<usize> {
+    let needle = format!("<{tag}");
+    let mut search = from;
+    while search < lower.len() {
+        let rel = lower[search..].find(&needle)?;
+        let start = search + rel;
+        let after = start + needle.len();
+        match lower.as_bytes().get(after).copied() {
+            Some(b'>' | b' ' | b'\t' | b'\n' | b'\r' | b'/') => return Some(start),
+            _ => search = after,
+        }
+    }
+    None
+}
+
+fn element_inner<'a>(segment: &'a str, lower: &str, tag: &str) -> Option<&'a str> {
+    let start = find_tag_start(lower, 0, tag)?;
+    let open_end = start + lower[start..].find('>')?;
+    let content_start = open_end + 1;
+    let close = format!("</{tag}>");
+    let close_rel = lower[content_start..].find(&close)?;
+    Some(&segment[content_start..content_start + close_rel])
+}
+
+fn extract_attr(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let bytes = tag.as_bytes();
+    let needle = format!("{}=", name.to_ascii_lowercase());
+    let mut search = 0;
+    while let Some(rel) = lower[search..].find(&needle) {
+        let index = search + rel;
+        let prev_ok = index == 0
+            || matches!(
+                bytes.get(index - 1),
+                Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
+            );
+        if !prev_ok {
+            search = index + needle.len();
+            continue;
+        }
+        let mut value_start = index + needle.len();
+        while matches!(
+            bytes.get(value_start),
+            Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
+        ) {
+            value_start += 1;
+        }
+        let quote = bytes.get(value_start).copied();
+        if matches!(quote, Some(b'"') | Some(b'\'')) {
+            let quote = quote.unwrap_or(b'"');
+            value_start += 1;
+            let end_rel = tag[value_start..].find(quote as char)?;
+            let raw = &tag[value_start..value_start + end_rel];
+            return Some(decode_html_entities(raw));
+        }
+        let end_rel = tag[value_start..]
+            .bytes()
+            .position(|b| b.is_ascii_whitespace() || b == b'>')
+            .unwrap_or(tag.len().saturating_sub(value_start));
+        let raw = &tag[value_start..value_start + end_rel];
+        return Some(decode_html_entities(raw));
+    }
+    None
+}
+
+fn extract_links(segment: &str) -> Vec<HtmlLink> {
+    let lower = segment.to_ascii_lowercase();
+    let mut links = Vec::new();
+    let mut search = 0;
+    while let Some(start) = find_tag_start(&lower, search, "a") {
+        let Some(open_end_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let open_end = start + open_end_rel;
+        let inner_start = open_end + 1;
+        let Some(close_rel) = lower[inner_start..].find("</a>") else {
+            break;
+        };
+        let inner_end = inner_start + close_rel;
+        if let Some(href) = extract_attr(&segment[start..=open_end], "href") {
+            let label = clean_text(&strip_html_tags(&segment[inner_start..inner_end]));
+            links.push(HtmlLink { href, label });
+        }
+        search = inner_end + 4;
+    }
+    links
+}
+
+fn first_img_src(segment: &str) -> Option<String> {
+    let lower = segment.to_ascii_lowercase();
+    let start = find_tag_start(&lower, 0, "img")?;
+    let open_end = start + lower[start..].find('>')?;
+    extract_attr(&segment[start..=open_end], "src")
+}
+
+fn resolve_lenovo_link(href: &str) -> Option<String> {
+    let mut href = href.trim();
+    if href.is_empty() || href.starts_with('#') {
+        return None;
+    }
+    let lower_original = href.to_ascii_lowercase();
+    for prefix in ["https://gaming.lenovo.com", "http://gaming.lenovo.com"] {
+        if let Some(index) = lower_original.find(prefix) {
+            if index > 0 {
+                href = &href[index..];
+            }
+            break;
+        }
+    }
+    let lower = href.to_ascii_lowercase();
+    let resolved = if lower.starts_with("https://") || lower.starts_with("http://") {
+        href.to_string()
+    } else if let Some(rest) = href.strip_prefix("//") {
+        format!("https://{rest}")
+    } else if href.starts_with('/') {
+        format!("https://gaming.lenovo.com{href}")
+    } else {
+        format!("https://gaming.lenovo.com/{href}")
+    };
+    is_safe_http_url(&resolved).then_some(resolved)
+}
+
+fn is_lenovo_site_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower == "https://gaming.lenovo.com"
+        || lower.starts_with("https://gaming.lenovo.com/")
+        || lower == "http://gaming.lenovo.com"
+        || lower.starts_with("http://gaming.lenovo.com/")
+}
+
+fn is_blocked_lenovo_link(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("tickcounter.com")
+        || lower.contains("queue-it.net")
+        || lower.contains("queue-it.com")
+}
+
+fn choose_lenovo_url(links: &[HtmlLink]) -> Option<String> {
+    let mut resolved: Vec<(String, String)> = Vec::new();
+    for link in links {
+        let Some(url) = resolve_lenovo_link(&link.href) else {
+            continue;
+        };
+        if is_blocked_lenovo_link(&url) {
+            continue;
+        }
+        resolved.push((url, link.label.to_ascii_lowercase()));
+    }
+    let is_cta = |label: &str| label.contains("learn more") || label.contains("claim");
+    if let Some((url, _)) = resolved
+        .iter()
+        .find(|(url, label)| is_cta(label) && is_lenovo_site_url(url))
+    {
+        return Some(url.clone());
+    }
+    if let Some((url, _)) = resolved.iter().find(|(_, label)| is_cta(label)) {
+        return Some(url.clone());
+    }
+    resolved
+        .iter()
+        .find(|(url, label)| is_lenovo_site_url(url) && !label.starts_with("http"))
+        .map(|(url, _)| url.clone())
+}
+
+fn lenovo_slug(url: &str, title: &str) -> String {
+    let without_query = url.split(['?', '#']).next().unwrap_or(url);
+    let path = without_query
+        .strip_prefix("https://gaming.lenovo.com")
+        .or_else(|| without_query.strip_prefix("http://gaming.lenovo.com"))
+        .unwrap_or(without_query);
+    let segment = path.trim_matches('/').rsplit('/').next().unwrap_or("");
+    let raw = if segment.is_empty() || segment.eq_ignore_ascii_case("game-key-drops") {
+        title
+    } else {
+        segment
+    };
+    let mut slug = String::new();
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let mut slug = slug.trim_matches('-').to_string();
+    if slug.len() > 100 {
+        slug.truncate(100);
+        slug = slug.trim_end_matches('-').to_string();
+    }
+    if slug.is_empty() {
+        slug = format!("drop-{:x}", stable_hash(title));
+    }
+    slug
+}
+
+fn stable_hash(text: &str) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn lenovo_month(token: &str) -> Option<u32> {
+    let lower = token.to_ascii_lowercase();
+    match lower.trim_end_matches('.') {
+        "jan" | "january" => Some(1),
+        "feb" | "february" => Some(2),
+        "mar" | "march" => Some(3),
+        "apr" | "april" => Some(4),
+        "may" => Some(5),
+        "jun" | "june" => Some(6),
+        "jul" | "july" => Some(7),
+        "aug" | "august" => Some(8),
+        "sep" | "sept" | "september" => Some(9),
+        "oct" | "october" => Some(10),
+        "nov" | "november" => Some(11),
+        "dec" | "december" => Some(12),
+        _ => None,
+    }
+}
+
+/// Extrai a data de início de textos como "Free Dec 23rd". Retorna `Err(())`
+/// quando a oferta começou há mais de um dia (já expirada sem data de fim).
+fn lenovo_start_date(text: &str, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>, ()> {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    for pair in tokens.windows(2) {
+        let month_token = pair[0].trim_matches(|c: char| !c.is_ascii_alphabetic());
+        let Some(month) = lenovo_month(month_token) else {
+            continue;
+        };
+        let day_token = pair[1].trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        let digits: String = day_token
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if digits.is_empty() {
+            continue;
+        }
+        let Ok(day) = digits.parse::<u32>() else {
+            continue;
+        };
+        if !(1..=31).contains(&day) {
+            continue;
+        }
+        let today = now.date_naive();
+        let mut picked: Option<(i64, NaiveDate)> = None;
+        for offset in [-1_i32, 0, 1] {
+            let year = today.year() + offset;
+            let Some(candidate) = NaiveDate::from_ymd_opt(year, month, day) else {
+                continue;
+            };
+            let distance = (candidate - today).num_days().abs();
+            if picked.is_none_or(|(best, _)| distance < best) {
+                picked = Some((distance, candidate));
+            }
+        }
+        let Some((_, date)) = picked else {
+            continue;
+        };
+        let Some(naive) = date.and_hms_opt(0, 0, 0) else {
+            continue;
+        };
+        let start = Utc.from_utc_datetime(&naive);
+        if start < now - chrono::Duration::days(1) {
+            return Err(());
+        }
+        return Ok(Some(start));
+    }
+    Ok(None)
+}
+
+/// Junta as fontes, removendo duplicados por id e por título normalizado.
+/// Quando o mesmo jogo aparece em mais de uma, a entrada oficial da Epic
+/// prevalece, depois a da Lenovo e por fim a do GamerPower. Os ids de todas as
+/// fontes ficam guardados como aliases, para que a oferta não volte a alertar
+/// quando uma das fontes atrasar a remoção.
 pub fn merge_games(gamerpower: Vec<FreeGame>, epic: Vec<FreeGame>) -> Vec<FreeGame> {
+    merge_source_lists([gamerpower, epic])
+}
+
+fn source_priority(game: &FreeGame) -> u8 {
+    if game.id.starts_with("epic:") {
+        3
+    } else if game.id.starts_with("lenovo:") {
+        2
+    } else {
+        1
+    }
+}
+
+fn merge_source_lists<const N: usize>(lists: [Vec<FreeGame>; N]) -> Vec<FreeGame> {
     let mut out: Vec<FreeGame> = Vec::new();
     let mut ids: HashSet<String> = HashSet::new();
     let mut title_index: HashMap<String, usize> = HashMap::new();
-    for mut game in gamerpower.into_iter().chain(epic.into_iter()) {
+    for mut game in lists.into_iter().flatten() {
         if game.title.trim().is_empty() || !ids.insert(game.id.clone()) {
             continue;
         }
         let key = normalize_title(&game.title);
         if !key.is_empty() {
             if let Some(&idx) = title_index.get(&key) {
-                let incoming_epic = game.id.starts_with("epic:");
-                let existing_epic = out[idx].id.starts_with("epic:");
-                if incoming_epic && !existing_epic {
+                if source_priority(&game) > source_priority(&out[idx]) {
                     for alias in out[idx].all_ids() {
                         push_source_id(&mut game.source_ids, &game.id, alias);
                     }
@@ -1368,5 +1813,180 @@ mod tests {
         settings.platform = PlatformFilter::Pc;
         let batch = collect_alerts(&mut settings, &[game("a", "A", None, None)], now);
         assert_eq!(batch.new_alerts.len(), 1);
+    }
+
+    #[test]
+    fn lenovo_parses_current_hero_blocks_and_skips_generic_header() {
+        let html = r#"
+        <section>
+          <div class="@container block-new-hero-banner" data-block-id="a" data-block-name="new-hero-banner">
+            <div class="flex">
+              <img src="https://tribe-s3-production.imgix.net/a49MPjUeroacPWe4Y7xtL?fit=max&amp;w=2000&amp;auto=compress,format" alt="">
+              <h2 class="font-bold">Mystery Game Key Drop</h2>
+              <article><p>Free Dec 23rd</p></article>
+              <a href="https://www.tickcounter.com/countdown/12617413/giveaway-starts-in">https://www.tickcounter.com/countdown/12617413/giveaway-starts-in</a>
+              <a href="https://gaming.lenovo.com/game-key-drops/post/mystery---game-key-drop-m8KkxDPIqdlf6mV">Learn more</a>
+            </div>
+          </div>
+          <div class="@container block-new-hero-banner" data-block-id="b" data-block-name="new-hero-banner">
+            <div class="flex">
+              <img src="https://tribe-s3-production.imgix.net/A7220bPZRHdmlbk251bMt?fit=max&amp;w=2000&amp;auto=compress,format" alt="">
+              <h2 class="font-bold">Evoland 2</h2>
+              <article><p>Free Dec 30th</p></article>
+              <a href="https://www.tickcounter.com/countdown/12617422/giveaway-starts-in">https://www.tickcounter.com/countdown/12617422/giveaway-starts-in</a>
+              <a href="https://gaming.lenovo.com/evoland-2-key-drops">Learn more</a>
+            </div>
+          </div>
+          <div data-block-name="new-hero-banner">
+            <h2 class="font-bold">Game Key Drops</h2>
+            <p>Header</p>
+            <img src="https://cdn.example/header.jpg">
+          </div>
+        </section>
+        "#;
+        let now = dt(2026, 12, 23, 12, 0);
+        let games = parse_lenovo(html, now).unwrap();
+        assert_eq!(games.len(), 2);
+
+        assert_eq!(games[0].id, "lenovo:mystery-game-key-drop-m8kkxdpiqdlf6mv");
+        assert_eq!(games[0].title, "Mystery Game Key Drop");
+        assert_eq!(games[0].store, "Lenovo");
+        assert_eq!(games[0].kind, FreeGameKind::Game);
+        assert!(games[0].key_giveaway);
+        assert_eq!(games[0].description, "Free Dec 23rd");
+        assert_eq!(games[0].platforms, vec!["PC".to_string()]);
+        assert_eq!(games[0].starts_at, Some(dt(2026, 12, 23, 0, 0)));
+        assert_eq!(games[0].end_at, None);
+        assert_eq!(
+            games[0].url,
+            "https://gaming.lenovo.com/game-key-drops/post/mystery---game-key-drop-m8KkxDPIqdlf6mV"
+        );
+        assert_eq!(
+            games[0].image_url.as_deref(),
+            Some("https://tribe-s3-production.imgix.net/a49MPjUeroacPWe4Y7xtL?fit=max&w=2000&auto=compress,format")
+        );
+        assert!(games[0].is_active(now));
+
+        assert_eq!(games[1].id, "lenovo:evoland-2-key-drops");
+        assert_eq!(games[1].title, "Evoland 2");
+        assert_eq!(games[1].starts_at, Some(dt(2026, 12, 30, 0, 0)));
+        assert!(games[1].is_upcoming(now));
+        assert!(!games[1].is_active(now));
+    }
+
+    #[test]
+    fn lenovo_parses_relative_claim_links_and_entities() {
+        let html = r#"
+        <div data-block-name="new-hero-banner">
+          <img src="https://tribe-s3-production.imgix.net/WYsE9qCq3knfpZJn8ctGZ?w=2000&amp;auto=compress,format&amp;dl" alt="">
+          <h2 class="font-bold">&quot;Ylands&quot; Exploration Pack DLC</h2>
+          <article><p>Grab a key for <em>&#x27;Ylands&#x27;</em> &#39;Exploration Pack&#39; - first come first serve!</p></article>
+          <a href="/key-drop-2" target="_self">Claim now</a>
+        </div>
+        "#;
+        let games = parse_lenovo(html, dt(2024, 8, 27, 12, 0)).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].id, "lenovo:key-drop-2");
+        assert_eq!(games[0].title, "\"Ylands\" Exploration Pack DLC");
+        assert_eq!(
+            games[0].description,
+            "Grab a key for 'Ylands' 'Exploration Pack' - first come first serve!"
+        );
+        assert_eq!(games[0].url, "https://gaming.lenovo.com/key-drop-2");
+        assert_eq!(games[0].starts_at, None);
+        assert_eq!(games[0].end_at, None);
+        assert_eq!(
+            games[0].image_url.as_deref(),
+            Some("https://tribe-s3-production.imgix.net/WYsE9qCq3knfpZJn8ctGZ?w=2000&auto=compress,format&dl")
+        );
+        assert!(games[0].key_giveaway);
+    }
+
+    #[test]
+    fn lenovo_unwraps_archive_rewritten_links() {
+        let html = r#"
+        <div data-block-name="new-hero-banner">
+          <h2>Evoland 2</h2>
+          <p>Free Dec 30th</p>
+          <a href="https://web.archive.org/web/20261223100704/https://gaming.lenovo.com/evoland-2-key-drops">Learn more</a>
+        </div>
+        "#;
+        let games = parse_lenovo(html, dt(2026, 12, 24, 12, 0)).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].id, "lenovo:evoland-2-key-drops");
+        assert_eq!(
+            games[0].url,
+            "https://gaming.lenovo.com/evoland-2-key-drops"
+        );
+    }
+
+    #[test]
+    fn lenovo_dates_roll_over_and_skip_expired_drops() {
+        let now = dt(2026, 12, 30, 12, 0);
+        assert_eq!(
+            lenovo_start_date("Free Jan 2nd", now).unwrap(),
+            Some(dt(2027, 1, 2, 0, 0))
+        );
+        assert_eq!(
+            lenovo_start_date("Free Dec 23rd", dt(2026, 12, 23, 12, 0)).unwrap(),
+            Some(dt(2026, 12, 23, 0, 0))
+        );
+        assert!(lenovo_start_date("Free Dec 23rd", dt(2026, 12, 24, 12, 0)).is_err());
+        assert!(lenovo_start_date("Free Dec 23rd", dt(2027, 1, 10, 12, 0)).is_err());
+
+        let expired_html = r#"
+        <div data-block-name="new-hero-banner">
+          <h2>Old Drop</h2>
+          <p>Free Dec 20th</p>
+          <a href="https://gaming.lenovo.com/old-drop">Learn more</a>
+        </div>
+        "#;
+        assert!(parse_lenovo(expired_html, dt(2026, 12, 23, 12, 0))
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn lenovo_rejects_queue_or_unparseable_pages() {
+        let now = dt(2026, 12, 23, 12, 0);
+        assert_eq!(
+            parse_lenovo("<html><title>Queue-it</title></html>", now),
+            Err(FetchError::InvalidData)
+        );
+        assert!(KNOWN_STORES.contains(&"Lenovo"));
+    }
+
+    #[test]
+    fn merge_prefers_epic_then_lenovo_over_gamerpower() {
+        let gp = vec![FreeGame {
+            id: "gamerpower:1".to_string(),
+            title: "Mystery Game Key Drop (Lenovo) Giveaway".to_string(),
+            store: "PC",
+            ..game("gamerpower:1", "x", None, None)
+        }];
+        let lenovo = vec![FreeGame {
+            id: "lenovo:mystery".to_string(),
+            title: "Mystery Game Key Drop".to_string(),
+            store: "Lenovo",
+            key_giveaway: true,
+            ..game("lenovo:mystery", "x", None, None)
+        }];
+        let merged = merge_source_lists([gp, lenovo]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].id, "lenovo:mystery");
+        assert_eq!(merged[0].store, "Lenovo");
+        assert!(merged[0].all_ids().any(|id| id == "gamerpower:1"));
+
+        let epic = vec![FreeGame {
+            id: "epic:abc".to_string(),
+            title: "Mystery Game Key Drop".to_string(),
+            store: "Epic Games",
+            ..game("epic:abc", "x", None, None)
+        }];
+        let merged = merge_source_lists([merged, epic]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].id, "epic:abc");
+        assert!(merged[0].all_ids().any(|id| id == "lenovo:mystery"));
+        assert!(merged[0].all_ids().any(|id| id == "gamerpower:1"));
     }
 }

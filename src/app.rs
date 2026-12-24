@@ -54,8 +54,8 @@ const GAME_POPUP_IMAGE_H: f32 = 210.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DialogMode {
-    Export,
-    Import,
+    Export(storage::BackupScope),
+    Import(storage::BackupScope),
     ExportCalendar,
     ImportCalendar,
     EventImage,
@@ -366,6 +366,7 @@ impl EditorState {
 
 struct PendingImport {
     path: PathBuf,
+    scope: storage::BackupScope,
     reminders: Vec<Reminder>,
     calendar_events: Vec<CalendarEvent>,
 }
@@ -435,6 +436,7 @@ struct Fired {
 
 /// Ação disparada por um cartão da lista de notificações pendentes.
 enum PopupAction {
+    CloseAll,
     DismissEvent(Uuid),
     OpenEvent(Uuid),
     DismissReminder { id: Uuid, seq: u32 },
@@ -545,6 +547,88 @@ pub struct RemindersApp {
     icon_texture: Option<TextureHandle>,
     badge_count: Option<usize>,
     window_title: Option<String>,
+}
+
+fn backup_scope_label(tr: &Tr, scope: storage::BackupScope) -> &'static str {
+    match scope {
+        storage::BackupScope::Everything => tr.backup_scope_everything,
+        storage::BackupScope::Calendar => tr.backup_scope_calendar,
+        storage::BackupScope::Reminders => tr.backup_scope_reminders,
+    }
+}
+
+fn backup_scope_counts(
+    tr: &Tr,
+    scope: storage::BackupScope,
+    reminders: usize,
+    events: usize,
+) -> String {
+    match scope {
+        storage::BackupScope::Everything => tr.counts_pair(reminders, events),
+        storage::BackupScope::Calendar => tr.events_count(events),
+        storage::BackupScope::Reminders => tr.reminders_count(reminders),
+    }
+}
+
+/// Menu suspenso com os escopos de backup, aberto enquanto o ponteiro estiver
+/// sobre o botão ou sobre o próprio menu.
+fn backup_scope_menu(
+    ui: &Ui,
+    response: &egui::Response,
+    tr: &Tr,
+    align: egui::RectAlign,
+    gap: f32,
+    width: f32,
+) -> Option<storage::BackupScope> {
+    let ctx = response.ctx.clone();
+    let popup_id = egui::Popup::default_response_id(response);
+    let rect_key = popup_id.with("hover-rect");
+    let pointer = ctx.pointer_hover_pos();
+    let stored_rect = ctx.data(|d| d.get_temp::<Rect>(rect_key));
+    let over_popup = match (pointer, stored_rect) {
+        (Some(pos), Some(rect)) => rect.expand(gap + 4.0).contains(pos),
+        _ => false,
+    };
+    let mut open = response.hovered() || over_popup;
+    let mut chosen = None;
+    let menu_frame = egui::Frame::menu(ui.style()).inner_margin(Margin::same(6));
+    if let Some(inner) = egui::Popup::from_response(response)
+        .id(popup_id)
+        .align(align)
+        .gap(gap)
+        .open_bool(&mut open)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .frame(menu_frame)
+        .width(width)
+        .show(|ui| {
+            ui.set_min_width((width - 12.0).max(80.0));
+            let scopes = storage::BackupScope::ALL;
+            for (index, scope) in scopes.into_iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(2.0);
+                }
+                if widgets::button_full(
+                    ui,
+                    backup_scope_label(tr, scope),
+                    ButtonKind::MenuItem,
+                    32.0,
+                )
+                .clicked()
+                {
+                    chosen = Some(scope);
+                }
+            }
+        })
+    {
+        ctx.data_mut(|d| d.insert_temp(rect_key, inner.response.rect));
+    } else {
+        ctx.data_mut(|d| d.remove::<Rect>(rect_key));
+    }
+    if chosen.is_some() {
+        ctx.data_mut(|d| d.remove::<Rect>(rect_key));
+        egui::Popup::close_id(&ctx, popup_id);
+    }
+    chosen
 }
 
 impl RemindersApp {
@@ -2034,13 +2118,30 @@ impl RemindersApp {
 
     // ----- backups ------------------------------------------------------------
 
-    fn begin_export(&mut self) {
+    fn begin_export(&mut self, scope: storage::BackupScope) {
         let tr = self.tr();
-        if self.store.reminders.is_empty() && self.store.calendar_events.is_empty() {
-            self.toast(ToastKind::Info, tr.nothing_to_export);
+        let has_items = match scope {
+            storage::BackupScope::Everything => {
+                !self.store.reminders.is_empty() || !self.store.calendar_events.is_empty()
+            }
+            storage::BackupScope::Calendar => !self.store.calendar_events.is_empty(),
+            storage::BackupScope::Reminders => !self.store.reminders.is_empty(),
+        };
+        if !has_items {
+            let message = match scope {
+                storage::BackupScope::Everything => tr.nothing_to_export,
+                storage::BackupScope::Calendar => tr.no_events_to_export,
+                storage::BackupScope::Reminders => tr.nothing_to_export_reminders,
+            };
+            self.toast(ToastKind::Info, message);
             return;
         }
-        let name = format!("memori-backup-{}.json", Local::now().format("%Y-%m-%d"));
+        let prefix = match scope {
+            storage::BackupScope::Everything => "memori-backup",
+            storage::BackupScope::Calendar => "memori-calendar",
+            storage::BackupScope::Reminders => "memori-reminders",
+        };
+        let name = format!("{prefix}-{}.json", Local::now().format("%Y-%m-%d"));
         let dialog = FileDialog::new()
             .id(Id::unique("reminders-file-dialog"))
             .default_size([900.0, 620.0])
@@ -2054,13 +2155,13 @@ impl RemindersApp {
             .default_save_extension(tr.json_file_type)
             .labels(file_dialog_labels(tr));
         self.file_dialog = Some(dialog);
-        self.dialog_mode = Some(DialogMode::Export);
+        self.dialog_mode = Some(DialogMode::Export(scope));
         if let Some(dialog) = self.file_dialog.as_mut() {
             dialog.save_file();
         }
     }
 
-    fn begin_import(&mut self) {
+    fn begin_import(&mut self, scope: storage::BackupScope) {
         let tr = self.tr();
         let dialog = FileDialog::new()
             .id(Id::unique("reminders-file-dialog"))
@@ -2072,17 +2173,17 @@ impl RemindersApp {
             .default_file_filter(tr.backup_filter_name)
             .labels(file_dialog_labels(tr));
         self.file_dialog = Some(dialog);
-        self.dialog_mode = Some(DialogMode::Import);
+        self.dialog_mode = Some(DialogMode::Import(scope));
         if let Some(dialog) = self.file_dialog.as_mut() {
             dialog.pick_file();
         }
     }
 
-    fn finish_export(&mut self, path: &Path) {
+    fn finish_export(&mut self, path: &Path, scope: storage::BackupScope) {
         let tr = self.tr();
-        match storage::export_backup(&self.store, path) {
+        match storage::export_backup(&self.store, path, scope) {
             Ok(counts) => {
-                let count_text = tr.counts_pair(counts.reminders, counts.events);
+                let count_text = backup_scope_counts(&tr, scope, counts.reminders, counts.events);
                 let message = tr.export_done(&count_text, &path.display().to_string());
                 self.toast(ToastKind::Success, message);
             }
@@ -2093,15 +2194,26 @@ impl RemindersApp {
         }
     }
 
-    fn finish_import(&mut self, path: &Path) {
+    fn finish_import(&mut self, path: &Path, scope: storage::BackupScope) {
         let tr = self.tr();
         match storage::import_backup(path, tr) {
-            Ok(imported) => {
-                if imported.reminders.is_empty() && imported.calendar_events.is_empty() {
+            Ok(mut imported) => {
+                let file_empty =
+                    imported.reminders.is_empty() && imported.calendar_events.is_empty();
+                if !scope.includes_reminders() {
+                    imported.reminders.clear();
+                }
+                if !scope.includes_calendar() {
+                    imported.calendar_events.clear();
+                }
+                if file_empty {
                     self.toast(ToastKind::Info, tr.import_empty_file);
+                } else if imported.reminders.is_empty() && imported.calendar_events.is_empty() {
+                    self.toast(ToastKind::Info, tr.import_empty_scope);
                 } else {
                     self.pending_import = Some(PendingImport {
                         path: path.to_path_buf(),
+                        scope,
                         reminders: imported.reminders,
                         calendar_events: imported.calendar_events,
                     });
@@ -2126,7 +2238,7 @@ impl RemindersApp {
         );
         self.persist();
         let tr = self.tr();
-        let added_text = tr.counts_pair(added_reminders, added_events);
+        let added_text = backup_scope_counts(&tr, pending.scope, added_reminders, added_events);
         let skipped_reminders = skipped_reminders;
         let skipped_events = skipped_events;
         let skipped_text = (skipped_reminders + skipped_events > 0)
@@ -2141,11 +2253,15 @@ impl RemindersApp {
         };
         let reminders = pending.reminders.len();
         let events = pending.calendar_events.len();
-        self.store.reminders = pending.reminders;
-        self.store.calendar_events = pending.calendar_events;
+        if pending.scope.includes_reminders() {
+            self.store.reminders = pending.reminders;
+        }
+        if pending.scope.includes_calendar() {
+            self.store.calendar_events = pending.calendar_events;
+        }
         self.persist();
         let tr = self.tr();
-        let count_text = tr.counts_pair(reminders, events);
+        let count_text = backup_scope_counts(&tr, pending.scope, reminders, events);
         let message = tr.import_replaced(&count_text);
         self.toast(ToastKind::Success, message);
     }
@@ -2480,8 +2596,8 @@ impl eframe::App for RemindersApp {
 impl RemindersApp {
     fn sidebar(&mut self, ui: &mut Ui) {
         let tr = self.tr();
-        let mut menu_import = false;
-        let mut menu_export = false;
+        let mut menu_import: Option<storage::BackupScope> = None;
+        let mut menu_export: Option<storage::BackupScope> = None;
 
         egui::Panel::bottom("sidebar-footer")
             .resizable(false)
@@ -2532,17 +2648,47 @@ impl RemindersApp {
                         .width(188.0)
                         .show(|ui| {
                             ui.set_min_width(174.0);
-                            if widgets::button_full(ui, tr.menu_import, ButtonKind::MenuItem, 34.0)
-                                .clicked()
-                            {
-                                menu_import = true;
+                            let import_item = widgets::button_full(
+                                ui,
+                                tr.menu_import,
+                                ButtonKind::MenuItem,
+                                34.0,
+                            );
+                            if import_item.clicked() {
+                                menu_import = Some(storage::BackupScope::Everything);
+                                ui.close();
+                            }
+                            if let Some(scope) = backup_scope_menu(
+                                ui,
+                                &import_item,
+                                tr,
+                                egui::RectAlign::RIGHT_START,
+                                6.0,
+                                250.0,
+                            ) {
+                                menu_import = Some(scope);
                                 ui.close();
                             }
                             ui.add_space(2.0);
-                            if widgets::button_full(ui, tr.menu_export, ButtonKind::MenuItem, 34.0)
-                                .clicked()
-                            {
-                                menu_export = true;
+                            let export_item = widgets::button_full(
+                                ui,
+                                tr.menu_export,
+                                ButtonKind::MenuItem,
+                                34.0,
+                            );
+                            if export_item.clicked() {
+                                menu_export = Some(storage::BackupScope::Everything);
+                                ui.close();
+                            }
+                            if let Some(scope) = backup_scope_menu(
+                                ui,
+                                &export_item,
+                                tr,
+                                egui::RectAlign::RIGHT_START,
+                                6.0,
+                                250.0,
+                            ) {
+                                menu_export = Some(scope);
                                 ui.close();
                             }
                         });
@@ -2778,11 +2924,11 @@ impl RemindersApp {
                 ui.add_space(4.0);
             });
 
-        if menu_import {
-            self.begin_import();
+        if let Some(scope) = menu_import {
+            self.begin_import(scope);
         }
-        if menu_export {
-            self.begin_export();
+        if let Some(scope) = menu_export {
+            self.begin_export(scope);
         }
     }
 }
@@ -5983,10 +6129,19 @@ impl RemindersApp {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| pending.path.display().to_string());
         let tr = self.tr();
+        let scope = pending.scope;
         let incoming_reminders = pending.reminders.len();
         let incoming_events = pending.calendar_events.len();
-        let current_reminders = self.store.reminders.len();
-        let current_events = self.store.calendar_events.len();
+        let current_reminders = if scope.includes_reminders() {
+            self.store.reminders.len()
+        } else {
+            0
+        };
+        let current_events = if scope.includes_calendar() {
+            self.store.calendar_events.len()
+        } else {
+            0
+        };
         let new_reminders = pending
             .reminders
             .iter()
@@ -6023,10 +6178,13 @@ impl RemindersApp {
                         );
                         ui.label(
                             RichText::new(tr.import_counts(
-                                &capitalize_first(
-                                    &tr.counts_pair(incoming_reminders, incoming_events),
-                                ),
-                                &tr.counts_pair(current_reminders, current_events),
+                                &capitalize_first(&backup_scope_counts(
+                                    &tr,
+                                    scope,
+                                    incoming_reminders,
+                                    incoming_events,
+                                )),
+                                &backup_scope_counts(&tr, scope, current_reminders, current_events),
                             ))
                             .font(theme::regular(12.5))
                             .color(theme::p().muted),
@@ -6057,9 +6215,12 @@ impl RemindersApp {
                     choice = Some(ImportChoice::Replace);
                 }
                 ui.label(
-                    RichText::new(
-                        tr.replace_note(&tr.counts_pair(current_reminders, current_events)),
-                    )
+                    RichText::new(tr.replace_note(&backup_scope_counts(
+                        &tr,
+                        scope,
+                        current_reminders,
+                        current_events,
+                    )))
                     .font(theme::regular(12.0))
                     .color(theme::p().muted),
                 );
@@ -7442,6 +7603,14 @@ impl RemindersApp {
                                 .color(palette.muted),
                         );
                     });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::icon_button(ui, "×", ButtonKind::Ghost, 30.0)
+                            .on_hover_text(tr.popup_close_all)
+                            .clicked()
+                        {
+                            actions.push(PopupAction::CloseAll);
+                        }
+                    });
                 });
                 ui.add_space(12.0);
                 ui.separator();
@@ -7509,6 +7678,11 @@ impl RemindersApp {
 
         for action in actions {
             match action {
+                PopupAction::CloseAll => {
+                    self.event_popups.clear();
+                    self.reminder_popups.clear();
+                    self.free_games_popups.clear();
+                }
                 PopupAction::DismissEvent(id) => {
                     self.event_popups.retain(|queued| *queued != id);
                 }
@@ -7593,8 +7767,8 @@ impl RemindersApp {
         let mut pick_sound: Option<NotificationKind> = None;
         let mut remote_help = self.remote_help;
         let mut test_channel: Option<Channel> = None;
-        let mut do_export = false;
-        let mut do_import = false;
+        let mut do_export: Option<storage::BackupScope> = None;
+        let mut do_import: Option<storage::BackupScope> = None;
         let mut open_repo = false;
 
         let tray_available = self.tray.is_some();
@@ -8376,27 +8550,43 @@ impl RemindersApp {
                                     );
                                     ui.add_space(10.0);
                                     ui.horizontal(|ui| {
-                                        if widgets::button_sized(
+                                        let export_response = widgets::button_compact(
                                             ui,
                                             &format!("📤  {}", tr.export_backup),
                                             ButtonKind::Secondary,
                                             36.0,
                                             13.0,
-                                        )
-                                        .clicked()
-                                        {
-                                            do_export = true;
+                                        );
+                                        if let Some(scope) = backup_scope_menu(
+                                            ui,
+                                            &export_response,
+                                            tr,
+                                            egui::RectAlign::BOTTOM_START,
+                                            6.0,
+                                            250.0,
+                                        ) {
+                                            do_export = Some(scope);
+                                        } else if export_response.clicked() {
+                                            do_export = Some(storage::BackupScope::Everything);
                                         }
-                                        if widgets::button_sized(
+                                        let import_response = widgets::button_compact(
                                             ui,
                                             &format!("📥  {}", tr.import_backup),
                                             ButtonKind::Secondary,
                                             36.0,
                                             13.0,
-                                        )
-                                        .clicked()
-                                        {
-                                            do_import = true;
+                                        );
+                                        if let Some(scope) = backup_scope_menu(
+                                            ui,
+                                            &import_response,
+                                            tr,
+                                            egui::RectAlign::BOTTOM_START,
+                                            6.0,
+                                            250.0,
+                                        ) {
+                                            do_import = Some(scope);
+                                        } else if import_response.clicked() {
+                                            do_import = Some(storage::BackupScope::Everything);
                                         }
                                     });
                                     ui.add_space(4.0);
@@ -8575,13 +8765,13 @@ impl RemindersApp {
                 self.toast(ToastKind::Error, message);
             }
         }
-        if do_export {
+        if let Some(scope) = do_export {
             self.settings_open = false;
-            self.begin_export();
+            self.begin_export(scope);
         }
-        if do_import {
+        if let Some(scope) = do_import {
             self.settings_open = false;
-            self.begin_import();
+            self.begin_import(scope);
         }
         if open_repo {
             let _ = open::that("https://github.com/Kapie77/Reminders-Check");
@@ -8606,8 +8796,8 @@ impl RemindersApp {
             self.file_dialog = None;
             if let Some(path) = picked {
                 match mode {
-                    Some(DialogMode::Export) => self.finish_export(&path),
-                    Some(DialogMode::Import) => self.finish_import(&path),
+                    Some(DialogMode::Export(scope)) => self.finish_export(&path, scope),
+                    Some(DialogMode::Import(scope)) => self.finish_import(&path, scope),
                     Some(DialogMode::ExportCalendar) => self.finish_calendar_export(&path),
                     Some(DialogMode::ImportCalendar) => self.finish_calendar_import_file(&path),
                     Some(DialogMode::EventImage) => self.finish_event_image(&path),

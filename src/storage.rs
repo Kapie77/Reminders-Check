@@ -245,6 +245,30 @@ pub struct BackupFile {
     pub calendar_events: Vec<CalendarEvent>,
 }
 
+/// Escopo de um backup: tudo, somente calendário ou somente lembretes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackupScope {
+    Everything,
+    Calendar,
+    Reminders,
+}
+
+impl BackupScope {
+    pub const ALL: [BackupScope; 3] = [
+        BackupScope::Everything,
+        BackupScope::Calendar,
+        BackupScope::Reminders,
+    ];
+
+    pub fn includes_reminders(self) -> bool {
+        matches!(self, BackupScope::Everything | BackupScope::Reminders)
+    }
+
+    pub fn includes_calendar(self) -> bool {
+        matches!(self, BackupScope::Everything | BackupScope::Calendar)
+    }
+}
+
 /// Contagem do que foi exportado em um backup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackupCounts {
@@ -260,13 +284,25 @@ pub struct ImportedBackup {
 
 /// Exporta lembretes e eventos do calendário para `path` (formato JSON legível).
 /// As credenciais dos canais remotos nunca são incluídas.
-pub fn export_backup(store: &Store, path: &Path) -> Result<BackupCounts, String> {
+pub fn export_backup(
+    store: &Store,
+    path: &Path,
+    scope: BackupScope,
+) -> Result<BackupCounts, String> {
     let backup = BackupFile {
         app: APP_NAME.to_string(),
         format: 2,
         exported_at: Utc::now(),
-        reminders: store.reminders.clone(),
-        calendar_events: store.calendar_events.clone(),
+        reminders: if scope.includes_reminders() {
+            store.reminders.clone()
+        } else {
+            Vec::new()
+        },
+        calendar_events: if scope.includes_calendar() {
+            store.calendar_events.clone()
+        } else {
+            Vec::new()
+        },
     };
     let mut json = serde_json::to_string_pretty(&backup).map_err(|e| e.to_string())?;
     json.push('\n');
@@ -446,7 +482,7 @@ mod tests {
             Some("western".into()),
             base,
         ));
-        let counts = export_backup(&store, &path).unwrap();
+        let counts = export_backup(&store, &path, BackupScope::Everything).unwrap();
         assert_eq!(counts.reminders, 2);
         assert_eq!(counts.events, 1);
 
@@ -454,6 +490,29 @@ mod tests {
         assert_eq!(imported.reminders.len(), 2);
         assert_eq!(imported.calendar_events.len(), 1);
         assert_eq!(imported.calendar_events[0].title, "Natal");
+
+        // Exportação somente de calendário.
+        let calendar_path = temp_path("calendar-backup.json");
+        let calendar_counts = export_backup(&store, &calendar_path, BackupScope::Calendar).unwrap();
+        assert_eq!(calendar_counts.reminders, 0);
+        assert_eq!(calendar_counts.events, 1);
+        let calendar_import = import_backup(&calendar_path, Language::En.tr()).unwrap();
+        assert!(calendar_import.reminders.is_empty());
+        assert_eq!(calendar_import.calendar_events.len(), 1);
+
+        // Exportação somente de lembretes.
+        let reminders_path = temp_path("reminders-backup.json");
+        let reminders_counts =
+            export_backup(&store, &reminders_path, BackupScope::Reminders).unwrap();
+        assert_eq!(reminders_counts.reminders, 2);
+        assert_eq!(reminders_counts.events, 0);
+        let reminders_import = import_backup(&reminders_path, Language::En.tr()).unwrap();
+        assert_eq!(reminders_import.reminders.len(), 2);
+        assert!(reminders_import.calendar_events.is_empty());
+        assert!(BackupScope::Everything.includes_calendar());
+        assert!(BackupScope::Everything.includes_reminders());
+        assert!(!BackupScope::Calendar.includes_reminders());
+        assert!(!BackupScope::Reminders.includes_calendar());
 
         let mut current = vec![imported.reminders[0].clone()];
         let (added, skipped) = merge_reminders(&mut current, imported.reminders);

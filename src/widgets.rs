@@ -106,6 +106,23 @@ fn button_core(
     min_width: f32,
     enabled: bool,
 ) -> Response {
+    button_core_padded(
+        ui, label, icon, kind, height, font_size, full_width, min_width, enabled, None,
+    )
+}
+
+fn button_core_padded(
+    ui: &mut Ui,
+    label: &str,
+    icon: Option<&TextureHandle>,
+    kind: ButtonKind,
+    height: f32,
+    font_size: f32,
+    full_width: bool,
+    min_width: f32,
+    enabled: bool,
+    pad_x_override: Option<f32>,
+) -> Response {
     let heavy = matches!(
         kind,
         ButtonKind::Primary | ButtonKind::Success | ButtonKind::Danger
@@ -130,7 +147,7 @@ fn button_core(
             0.0
         };
 
-    let pad_x = (height * 0.44).max(12.0);
+    let pad_x = pad_x_override.unwrap_or_else(|| (height * 0.44).max(12.0));
     let width = if full_width {
         ui.available_width().max(min_width)
     } else {
@@ -237,6 +254,28 @@ pub fn button_icon_sized(
     font_size: f32,
 ) -> Response {
     button_core(ui, label, icon, kind, height, font_size, false, 0.0, true)
+}
+
+/// Botão com menos espaço lateral, usado nos controles compactos de backup.
+pub fn button_compact(
+    ui: &mut Ui,
+    label: &str,
+    kind: ButtonKind,
+    height: f32,
+    font_size: f32,
+) -> Response {
+    button_core_padded(
+        ui,
+        label,
+        None,
+        kind,
+        height,
+        font_size,
+        false,
+        0.0,
+        true,
+        Some(10.0),
+    )
 }
 
 pub fn button_disabled(ui: &mut Ui, label: &str, height: f32, font_size: f32) -> Response {
