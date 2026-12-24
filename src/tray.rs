@@ -162,10 +162,10 @@ fn draw_badge(rgba: &mut [u8], width: u32, height: u32, pending: usize) {
         return;
     }
     let short_side = width.min(height) as f32;
-    let radius = (short_side * 0.30).max(5.0);
-    let ring_width = (short_side * 0.04).max(1.0);
+    let radius = (short_side * 0.27).max(5.0);
+    let ring_width = (short_side * 0.035).max(1.0);
     let outer_radius = radius + ring_width;
-    let margin = short_side * 0.02;
+    let margin = short_side * 0.025;
     let cx = width as f32 - outer_radius - margin;
     let cy = height as f32 - outer_radius - margin;
 
@@ -197,7 +197,7 @@ fn draw_badge(rgba: &mut [u8], width: u32, height: u32, pending: usize) {
     } else {
         (width.min(height) / 32).max(1) as i32
     };
-    let gap = scale;
+    let gap = (scale / 2).max(1);
     let text_w = chars.len() as i32 * 3 * scale + (chars.len() as i32 - 1) * gap;
     let text_h = 5 * scale;
     let start_x = (cx - text_w as f32 / 2.0).round() as i32;

@@ -582,13 +582,15 @@ pub enum PlatformFilter {
     All,
     Pc,
     Console,
+    Mobile,
 }
 
 impl PlatformFilter {
-    pub const ALL: [PlatformFilter; 3] = [
+    pub const ALL: [PlatformFilter; 4] = [
         PlatformFilter::All,
         PlatformFilter::Pc,
         PlatformFilter::Console,
+        PlatformFilter::Mobile,
     ];
 }
 
@@ -613,7 +615,7 @@ pub struct FreeGamesSettings {
     /// Intervalo entre verificações automáticas, em minutos.
     #[serde(default = "default_free_games_interval")]
     pub check_interval_minutes: u32,
-    /// Plataforma exibida/alertada: todas, PC ou console.
+    /// Plataforma exibida/alertada: todas, PC, console ou celular.
     #[serde(default)]
     pub platform: PlatformFilter,
     /// Lojas ocultadas pelo usuário (vazio = todas as lojas).

@@ -240,6 +240,33 @@ pub fn free_tag_bg() -> Color32 {
     Color32::from_rgb(0x22, 0xA8, 0x62)
 }
 
+/// Laranja/marrom da tag "Key giveaway", com contraste nos dois temas.
+pub fn key_giveaway_fg() -> Color32 {
+    if p().dark {
+        Color32::from_rgb(0xFF, 0xC0, 0x7A)
+    } else {
+        Color32::from_rgb(0x9A, 0x46, 0x0C)
+    }
+}
+
+pub fn key_giveaway_soft() -> Color32 {
+    let base = if p().dark {
+        Color32::from_rgb(0xE0, 0x82, 0x2E)
+    } else {
+        Color32::from_rgb(0xC9, 0x6A, 0x12)
+    };
+    alpha(base, if p().dark { 46 } else { 26 })
+}
+
+pub fn key_giveaway_stroke() -> Color32 {
+    let base = if p().dark {
+        Color32::from_rgb(0xE8, 0x98, 0x4A)
+    } else {
+        Color32::from_rgb(0xC9, 0x6A, 0x12)
+    };
+    alpha(base, if p().dark { 110 } else { 95 })
+}
+
 pub fn cyan_soft() -> Color32 {
     let palette = p();
     alpha(palette.cyan, if palette.dark { 30 } else { 22 })

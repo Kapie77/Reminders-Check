@@ -13,7 +13,8 @@ use serde_json::Value;
 
 use crate::model::{FreeGamesSettings, PlatformFilter};
 
-pub const GAMERPOWER_URL: &str = "https://www.gamerpower.com/api/giveaways?platform=pc";
+/// Sem filtro de plataforma para incluir ofertas de PC, console e celular.
+pub const GAMERPOWER_URL: &str = "https://www.gamerpower.com/api/giveaways";
 pub const EPIC_URL: &str = "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US";
 pub const LENOVO_URL: &str = "https://gaming.lenovo.com/game-key-drops";
 /// Fallback usado quando o site da Lenovo bloqueia a leitura direta (Akamai/Queue-it).
@@ -35,7 +36,7 @@ pub const MAX_POLL_MINUTES: u32 = 24 * 60;
 pub const POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
 /// Lojas exibidas no filtro de lojas das configurações.
-pub const KNOWN_STORES: [&str; 9] = [
+pub const KNOWN_STORES: [&str; 10] = [
     "Epic Games",
     "Steam",
     "GOG",
@@ -45,6 +46,7 @@ pub const KNOWN_STORES: [&str; 9] = [
     "DRM-Free",
     "Lenovo",
     "PC",
+    "Mobile",
 ];
 
 /// Intervalo de verificação efetivo (sempre dentro dos limites aceitos).
@@ -111,23 +113,23 @@ impl FreeGame {
         })
     }
 
-    /// Indica se a oferta está disponível em algum console ou plataforma móvel.
+    /// Indica se a oferta está disponível em algum console.
     pub fn supports_console(&self) -> bool {
         self.platforms.iter().any(|platform| {
             let lower = platform.to_ascii_lowercase();
-            [
-                "playstation",
-                "ps4",
-                "ps5",
-                "xbox",
-                "nintendo",
-                "switch",
-                "android",
-                "ios",
-                "mobile",
-            ]
-            .iter()
-            .any(|needle| lower.contains(needle))
+            ["playstation", "ps4", "ps5", "xbox", "nintendo", "switch"]
+                .iter()
+                .any(|needle| lower.contains(needle))
+        })
+    }
+
+    /// Indica se a oferta está disponível em celular (Android/iOS).
+    pub fn supports_mobile(&self) -> bool {
+        self.platforms.iter().any(|platform| {
+            let lower = platform.to_ascii_lowercase();
+            ["android", "ios", "iphone", "ipad", "mobile"]
+                .iter()
+                .any(|needle| lower.contains(needle))
         })
     }
 
@@ -136,6 +138,7 @@ impl FreeGame {
             PlatformFilter::All => true,
             PlatformFilter::Pc => self.supports_pc(),
             PlatformFilter::Console => self.supports_console(),
+            PlatformFilter::Mobile => self.supports_mobile(),
         }
     }
 
@@ -440,6 +443,14 @@ fn detect_store(platforms: &str) -> &'static str {
         "IndieGala"
     } else if lower.contains("drm-free") || lower.contains("drm free") {
         "DRM-Free"
+    } else if !lower.contains("pc")
+        && (lower.contains("android")
+            || lower.contains("ios")
+            || lower.contains("iphone")
+            || lower.contains("ipad")
+            || lower.contains("mobile"))
+    {
+        "Mobile"
     } else {
         "PC"
     }
@@ -1804,7 +1815,7 @@ mod tests {
         let mut settings = FreeGamesSettings::default();
         settings.initialized = true;
         settings.excluded_stores = vec!["Steam".to_string()];
-        let batch = collect_alerts(&mut settings, &[pc, console], now);
+        let batch = collect_alerts(&mut settings, &[pc.clone(), console.clone()], now);
         assert_eq!(batch.new_alerts.len(), 1);
         assert_eq!(batch.new_alerts[0].id, "console");
 
@@ -1813,6 +1824,58 @@ mod tests {
         settings.platform = PlatformFilter::Pc;
         let batch = collect_alerts(&mut settings, &[game("a", "A", None, None)], now);
         assert_eq!(batch.new_alerts.len(), 1);
+
+        let mut mobile = game(
+            "mobile",
+            "Mobile Game",
+            None,
+            Some(now + chrono::Duration::days(1)),
+        );
+        mobile.store = "Mobile";
+        mobile.platforms = vec!["Android".to_string(), "iOS".to_string()];
+        assert!(mobile.supports_mobile());
+        assert!(!mobile.supports_pc());
+        assert!(!mobile.supports_console());
+        assert!(mobile.matches_platform(PlatformFilter::All));
+        assert!(mobile.matches_platform(PlatformFilter::Mobile));
+        assert!(!mobile.matches_platform(PlatformFilter::Pc));
+        assert!(!mobile.matches_platform(PlatformFilter::Console));
+
+        let mut settings = FreeGamesSettings::default();
+        settings.initialized = true;
+        settings.platform = PlatformFilter::Mobile;
+        let batch = collect_alerts(&mut settings, &[pc.clone(), console.clone(), mobile], now);
+        assert_eq!(batch.new_alerts.len(), 1);
+        assert_eq!(batch.new_alerts[0].id, "mobile");
+        assert!(settings.seen.contains(&"pc".to_string()));
+    }
+
+    #[test]
+    fn gamerpower_parses_mobile_offers() {
+        let json = r#"[
+            {
+                "id": 77,
+                "title": "Pocket Adventure (Android) Giveaway",
+                "worth": "N/A",
+                "description": "Mobile offer.",
+                "open_giveaway_url": "https://www.gamerpower.com/open/pocket",
+                "published_date": "2026-12-19 10:00:00",
+                "type": "Game",
+                "platforms": "Android, iOS",
+                "end_date": "N/A",
+                "status": "Active",
+                "image": "https://cdn.example/pocket.jpg",
+                "thumbnail": "https://cdn.example/pocket-thumb.jpg"
+            }
+        ]"#;
+        let now = dt(2026, 12, 19, 12, 0);
+        let games = parse_gamerpower(json, now).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].store, "Mobile");
+        assert_eq!(games[0].platforms, vec!["Android", "iOS"]);
+        assert!(games[0].supports_mobile());
+        assert!(games[0].matches_platform(PlatformFilter::Mobile));
+        assert!(KNOWN_STORES.contains(&"Mobile"));
     }
 
     #[test]

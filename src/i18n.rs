@@ -1856,7 +1856,7 @@ define_tr! {
     nothing_to_export_reminders: "You do not have any reminders to export yet.", "Você ainda não tem lembretes para exportar.", "Aún no tienes recordatorios para exportar.";
     import_empty_file: "The file contains no reminders or calendar events.", "O arquivo não contém lembretes nem eventos de calendário.", "El archivo no contiene recordatorios ni eventos de calendario.";
     import_empty_scope: "The selected option found no items to import in this file.", "A opção selecionada não encontrou itens para importar neste arquivo.", "La opción seleccionada no encontró elementos para importar en este archivo.";
-    backup_scope_everything: "Everything (calendars and reminders)", "Tudo (calendários e lembretes)", "Todo (calendarios y recordatorios)";
+    backup_scope_everything: "Everything", "Tudo", "Todo";
     backup_scope_calendar: "Calendar only", "Somente o calendário", "Solo el calendario";
     backup_scope_reminders: "Reminders only", "Somente os lembretes", "Solo los recordatorios";
     autostart_on: "Memori will start with your computer, minimized in the tray.", "O Memori vai iniciar junto com o computador, minimizado na bandeja.", "Memori se iniciará con tu equipo, minimizado en la bandeja.";
@@ -2023,6 +2023,7 @@ define_tr! {
     platform_all: "All", "Todas", "Todas";
     platform_pc: "PC", "PC", "PC";
     platform_console: "Console", "Console", "Consola";
+    platform_mobile: "Mobile", "Celular", "Móvil";
     free_games_stores_title: "Stores", "Lojas", "Tiendas";
     free_games_stores_desc: "Choose which stores to include. Unchecked stores are hidden from the list and do not trigger alerts.", "Escolha quais lojas incluir. Lojas desmarcadas ficam ocultas na lista e não geram alertas.", "Elige qué tiendas incluir. Las tiendas desmarcadas se ocultan de la lista y no generan avisos.";
 

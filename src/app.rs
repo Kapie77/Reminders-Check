@@ -2651,8 +2651,8 @@ impl RemindersApp {
                             let import_item = widgets::button_full(
                                 ui,
                                 tr.menu_import,
-                                ButtonKind::MenuItem,
-                                34.0,
+                                ButtonKind::Secondary,
+                                36.0,
                             );
                             if import_item.clicked() {
                                 menu_import = Some(storage::BackupScope::Everything);
@@ -2669,12 +2669,12 @@ impl RemindersApp {
                                 menu_import = Some(scope);
                                 ui.close();
                             }
-                            ui.add_space(2.0);
+                            ui.add_space(6.0);
                             let export_item = widgets::button_full(
                                 ui,
                                 tr.menu_export,
-                                ButtonKind::MenuItem,
-                                34.0,
+                                ButtonKind::Secondary,
+                                36.0,
                             );
                             if export_item.clicked() {
                                 menu_export = Some(storage::BackupScope::Everything);
@@ -5624,9 +5624,9 @@ fn multi_free_game_card_ui(
                         widgets::chip(
                             ui,
                             &format!("🎯  {}", tr.free_games_kind_key),
-                            palette.accent_hover,
-                            theme::accent_soft(),
-                            Some(theme::alpha(palette.accent, 80)),
+                            theme::key_giveaway_fg(),
+                            theme::key_giveaway_soft(),
+                            Some(theme::key_giveaway_stroke()),
                         );
                     } else if game.kind == FreeGameKind::EarlyAccess {
                         widgets::chip(
@@ -7398,9 +7398,9 @@ impl RemindersApp {
                         widgets::chip(
                             ui,
                             &format!("🎯  {}", tr.free_games_kind_key),
-                            theme::p().accent_hover,
-                            theme::accent_soft(),
-                            Some(theme::alpha(theme::p().accent, 80)),
+                            theme::key_giveaway_fg(),
+                            theme::key_giveaway_soft(),
+                            Some(theme::key_giveaway_stroke()),
                         );
                     } else if game.kind == FreeGameKind::EarlyAccess {
                         widgets::chip(
@@ -8205,6 +8205,7 @@ impl RemindersApp {
                                                     PlatformFilter::All => tr.platform_all,
                                                     PlatformFilter::Pc => tr.platform_pc,
                                                     PlatformFilter::Console => tr.platform_console,
+                                                    PlatformFilter::Mobile => tr.platform_mobile,
                                                 };
                                                 (*value, label)
                                             })
@@ -9095,9 +9096,9 @@ fn free_game_card_ui(
                             widgets::chip(
                                 ui,
                                 &format!("🎯  {kind_label}"),
-                                theme::p().accent_hover,
-                                theme::accent_soft(),
-                                Some(theme::alpha(theme::p().accent, 80)),
+                                theme::key_giveaway_fg(),
+                                theme::key_giveaway_soft(),
+                                Some(theme::key_giveaway_stroke()),
                             );
                         } else if game.kind == FreeGameKind::EarlyAccess {
                             widgets::chip(
