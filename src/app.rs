@@ -37,8 +37,8 @@ use crate::tray::{self, TrayCommand, TrayHandle};
 use crate::widgets::{self, ButtonKind, NavTone};
 use crate::{
     DISCORD_PNG, EPIC_GAMES_DARK_PNG, EPIC_GAMES_PNG, GITHUB_DARK_PNG, GITHUB_PNG, GOG_DARK_PNG,
-    GOG_PNG, ICON_PNG, ITCH_IO_DARK_PNG, ITCH_IO_PNG, SIGNAL_PNG, STEAM_PNG, TELEGRAM_PNG,
-    WHATSAPP_PNG,
+    GOG_PNG, ICON_PNG, ITCH_IO_DARK_PNG, ITCH_IO_PNG, LOGO_PNG, SIGNAL_PNG, STEAM_PNG,
+    TELEGRAM_PNG, WHATSAPP_PNG,
 };
 
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
@@ -591,7 +591,9 @@ fn backup_scope_menu(
     };
     let mut open = response.hovered() || over_popup;
     let mut chosen = None;
-    let menu_frame = egui::Frame::menu(ui.style()).inner_margin(Margin::same(6));
+    let menu_frame = egui::Frame::menu(ui.style())
+        .fill(theme::p().sidebar)
+        .inner_margin(Margin::same(6));
     if let Some(inner) = egui::Popup::from_response(response)
         .id(popup_id)
         .align(align)
@@ -602,16 +604,14 @@ fn backup_scope_menu(
         .width(width)
         .show(|ui| {
             ui.set_min_width((width - 12.0).max(80.0));
+            ui.spacing_mut().item_spacing.y = 6.0;
             let scopes = storage::BackupScope::ALL;
-            for (index, scope) in scopes.into_iter().enumerate() {
-                if index > 0 {
-                    ui.add_space(2.0);
-                }
+            for scope in scopes {
                 if widgets::button_full(
                     ui,
                     backup_scope_label(tr, scope),
-                    ButtonKind::MenuItem,
-                    32.0,
+                    ButtonKind::Secondary,
+                    36.0,
                 )
                 .clicked()
                 {
@@ -2640,7 +2640,9 @@ impl RemindersApp {
                     }
                     let dots = widgets::three_dots_button(ui, ButtonKind::Secondary, dots_size)
                         .on_hover_text(tr.menu_more_actions);
-                    let menu_frame = egui::Frame::menu(ui.style()).inner_margin(Margin::same(6));
+                    let menu_frame = egui::Frame::menu(ui.style())
+                        .fill(theme::p().sidebar)
+                        .inner_margin(Margin::same(6));
                     egui::Popup::menu(&dots)
                         .align(egui::RectAlign::TOP_END)
                         .gap(6.0)
@@ -2648,6 +2650,7 @@ impl RemindersApp {
                         .width(188.0)
                         .show(|ui| {
                             ui.set_min_width(174.0);
+                            ui.spacing_mut().item_spacing.y = 6.0;
                             let import_item = widgets::button_full(
                                 ui,
                                 tr.menu_import,
@@ -2669,7 +2672,6 @@ impl RemindersApp {
                                 menu_import = Some(scope);
                                 ui.close();
                             }
-                            ui.add_space(6.0);
                             let export_item = widgets::button_full(
                                 ui,
                                 tr.menu_export,
@@ -2710,7 +2712,7 @@ impl RemindersApp {
         // Marca do app no topo da barra lateral.
         ui.horizontal(|ui| {
             if let Some(texture) = self.icon_texture.clone() {
-                widgets::app_mark(ui, &texture, 42.0);
+                widgets::app_mark_framed(ui, &texture, 48.0, theme::p().accent, None);
             }
             ui.add_space(2.0);
             ui.vertical(|ui| {
@@ -2836,8 +2838,8 @@ impl RemindersApp {
                         let entries = [
                             (Filter::All, self.store.reminders.len()),
                             (Filter::Active, active_count),
-                            (Filter::Due, due_count),
                             (Filter::Paused, self.store.paused_count()),
+                            (Filter::Due, due_count),
                         ];
                         for (filter, count) in entries {
                             let tone = if filter == Filter::Due && due_count > 0 {
@@ -3694,6 +3696,7 @@ impl RemindersApp {
                                                         }
                                                     }
                                                     ui.horizontal(|ui| {
+                                                        ui.spacing_mut().item_spacing.x = 6.0;
                                                         widgets::chip(
                                                             ui,
                                                             &tr.format_time_with(
@@ -4924,7 +4927,7 @@ impl RemindersApp {
         ui.vertical_centered(|ui| {
             if no_reminders {
                 if let Some(texture) = self.icon_texture.clone() {
-                    widgets::app_mark(ui, &texture, 86.0);
+                    widgets::app_mark_framed(ui, &texture, 86.0, theme::p().accent, None);
                 }
                 ui.add_space(18.0);
                 ui.label(
@@ -5371,9 +5374,14 @@ fn multi_event_card_ui(
                         Some(theme::alpha(palette.accent, 80)),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::icon_button(ui, "×", ButtonKind::Ghost, 26.0)
-                            .on_hover_text(tr.close)
-                            .clicked()
+                        if widgets::button_sized(
+                            ui,
+                            tr.popup_remove,
+                            ButtonKind::DangerGhost,
+                            28.0,
+                            12.0,
+                        )
+                        .clicked()
                         {
                             action = Some(PopupAction::DismissEvent(id));
                         }
@@ -5463,9 +5471,14 @@ fn multi_reminder_card_ui(
                         Some(theme::alpha(palette.warning, 90)),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::icon_button(ui, "×", ButtonKind::Ghost, 26.0)
-                            .on_hover_text(tr.close)
-                            .clicked()
+                        if widgets::button_sized(
+                            ui,
+                            tr.popup_remove,
+                            ButtonKind::DangerGhost,
+                            28.0,
+                            12.0,
+                        )
+                        .clicked()
                         {
                             action = Some(PopupAction::DismissReminder {
                                 id: item.id,
@@ -5591,9 +5604,14 @@ fn multi_free_game_card_ui(
                         Some(theme::alpha(palette.success, 100)),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::icon_button(ui, "×", ButtonKind::Ghost, 26.0)
-                            .on_hover_text(tr.close)
-                            .clicked()
+                        if widgets::button_sized(
+                            ui,
+                            tr.popup_remove,
+                            ButtonKind::DangerGhost,
+                            28.0,
+                            12.0,
+                        )
+                        .clicked()
                         {
                             action = Some(PopupAction::DismissGame(game.id.clone()));
                         }
@@ -7603,14 +7621,6 @@ impl RemindersApp {
                                 .color(palette.muted),
                         );
                     });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::icon_button(ui, "×", ButtonKind::Ghost, 30.0)
-                            .on_hover_text(tr.popup_close_all)
-                            .clicked()
-                        {
-                            actions.push(PopupAction::CloseAll);
-                        }
-                    });
                 });
                 ui.add_space(12.0);
                 ui.separator();
@@ -7674,6 +7684,17 @@ impl RemindersApp {
                             }
                         }
                     });
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button_sized(ui, tr.close, ButtonKind::Primary, 40.0, 14.0)
+                            .on_hover_text(tr.popup_close_all)
+                            .clicked()
+                        {
+                            actions.push(PopupAction::CloseAll);
+                        }
+                    });
+                });
             });
 
         for action in actions {
@@ -9673,7 +9694,7 @@ fn load_texture_from_bytes(ctx: &Context, name: &str, bytes: &[u8]) -> Option<Te
 }
 
 fn load_icon_texture(ctx: &Context) -> Option<TextureHandle> {
-    load_texture_from_bytes(ctx, "memori-icon", ICON_PNG)
+    load_texture_from_bytes(ctx, "memori-logo", LOGO_PNG)
 }
 
 fn normalize_link(raw: &str, tr: &Tr) -> Result<String, String> {

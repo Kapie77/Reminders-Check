@@ -25,6 +25,9 @@ use notify::NotifyAction;
 /// Ícone do app (também usado na janela e na bandeja do sistema).
 pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
+/// Marca transparente usada dentro do app (barra lateral e estado vazio).
+pub const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
+
 /// Ícones dos canais de notificação (redimensionados para 128x128).
 pub const TELEGRAM_PNG: &[u8] = include_bytes!("../assets/channels/telegram.png");
 pub const DISCORD_PNG: &[u8] = include_bytes!("../assets/channels/discord.png");

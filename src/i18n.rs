@@ -1852,6 +1852,7 @@ define_tr! {
     popup_reminder_open: "Open reminder", "Abrir lembrete", "Abrir recordatorio";
     popup_notifications_title: "Notifications", "Notificações", "Notificaciones";
     popup_close_all: "Close all notifications", "Fechar todas as notificações", "Cerrar todas las notificaciones";
+    popup_remove: "Remove", "Remover", "Quitar";
     nothing_to_export: "You do not have any reminders or calendar events to export yet.", "Você ainda não tem lembretes ou eventos de calendário para exportar.", "Aún no tienes recordatorios ni eventos de calendario para exportar.";
     nothing_to_export_reminders: "You do not have any reminders to export yet.", "Você ainda não tem lembretes para exportar.", "Aún no tienes recordatorios para exportar.";
     import_empty_file: "The file contains no reminders or calendar events.", "O arquivo não contém lembretes nem eventos de calendário.", "El archivo no contiene recordatorios ni eventos de calendario.";

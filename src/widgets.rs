@@ -19,7 +19,6 @@ pub enum ButtonKind {
     Primary,
     Secondary,
     Ghost,
-    MenuItem,
     Success,
     Danger,
     DangerGhost,
@@ -62,13 +61,6 @@ fn button_palette(kind: ButtonKind) -> ButtonPalette {
             hover: theme::p().surface_2,
             pressed: theme::p().surface_3,
             fg: theme::p().text_soft,
-            stroke: None,
-        },
-        ButtonKind::MenuItem => ButtonPalette {
-            bg: Color32::TRANSPARENT,
-            hover: theme::p().surface_3,
-            pressed: theme::p().secondary_pressed,
-            fg: theme::p().text,
             stroke: None,
         },
         ButtonKind::Success => ButtonPalette {
@@ -1091,11 +1083,30 @@ pub fn segmented<T: Copy + PartialEq>(
 // Marca do aplicativo
 // ---------------------------------------------------------------------------
 
-/// Desenha o ícone do app (PNG com cantos arredondados) no tamanho pedido.
-pub fn app_mark(ui: &mut Ui, texture: &TextureHandle, size: f32) -> Response {
+/// Ícone do app sobre um fundo arredondado, destacando a marca do menu lateral.
+pub fn app_mark_framed(
+    ui: &mut Ui,
+    texture: &TextureHandle,
+    size: f32,
+    bg: Color32,
+    stroke: Option<Color32>,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let radius = theme::rounded((size * 0.3).clamp(8.0, 16.0) as u8);
+    let painter = ui.painter().clone();
+    painter.rect_filled(rect, radius, bg);
+    if let Some(stroke_color) = stroke {
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0, stroke_color),
+            StrokeKind::Inside,
+        );
+    }
+    let pad = (size * 0.11).max(3.0);
+    let inner = rect.shrink(pad);
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
+    painter.image(texture.id(), inner, uv, Color32::WHITE);
     response
 }
 
